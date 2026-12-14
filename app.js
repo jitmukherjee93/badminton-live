@@ -19,7 +19,13 @@ const STORAGE_SCORER_SESSION_KEY = "badminton_live_scorer_unlocked";
 const STORAGE_ADMIN_SESSION_KEY = "badminton_live_admin_unlocked";
 const STORAGE_TEAM_POOL_KEY = "badminton_live_team_name_pool";
 const STORAGE_PLAYER_POOL_KEY = "badminton_live_player_pool";
-const PLAYERS_PER_TEAM = 5;
+const DEFAULT_PLAYERS_PER_TEAM = 5;
+
+function getPlayersPerTeam() {
+  const el = document.getElementById("admin-players-per-team");
+  const val = el ? Number(el.value) : DEFAULT_PLAYERS_PER_TEAM;
+  return Math.max(1, Math.min(12, val || DEFAULT_PLAYERS_PER_TEAM));
+}
 
 const DEFAULT_TEAM_NAME_POOL = [
   "Smash Bros",
@@ -1294,14 +1300,15 @@ function updatePlayerPoolBadge() {
     2,
     Math.min(11, Number(document.getElementById("admin-team-count").value) || 4)
   );
-  const needed = teamCount * PLAYERS_PER_TEAM;
+  const perTeam = getPlayersPerTeam();
+  const needed = teamCount * perTeam;
   const players = parsePoolNames(
     document.getElementById("admin-player-pool-input").value
   );
   document.getElementById(
     "player-pool-count-badge"
   ).textContent = `${players.length} / ${needed} players`;
-  return { teamCount, needed, players };
+  return { teamCount, perTeam, needed, players };
 }
 
 function fillSamplePlayers() {
@@ -1309,7 +1316,7 @@ function fillSamplePlayers() {
     2,
     Math.min(11, Number(document.getElementById("admin-team-count").value) || 4)
   );
-  const needed = teamCount * PLAYERS_PER_TEAM;
+  const needed = teamCount * getPlayersPerTeam();
   const baseNames = appState.tournament.teams.flatMap((t) =>
     t.players.map((p) => p.name)
   );
@@ -1324,10 +1331,10 @@ function fillSamplePlayers() {
 }
 
 function performUnbiasedDraw() {
-  const { teamCount, needed, players } = updatePlayerPoolBadge();
+  const { teamCount, perTeam, needed, players } = updatePlayerPoolBadge();
   if (players.length < needed) {
     showToast(
-      `Need ${needed} players for ${teamCount} teams × ${PLAYERS_PER_TEAM} players (currently ${players.length}).`
+      `Need ${needed} players for ${teamCount} teams × ${perTeam} players (currently ${players.length}).`
     );
     return;
   }
@@ -1340,10 +1347,7 @@ function performUnbiasedDraw() {
 
   const drawnTeams = [];
   for (let t = 0; t < teamCount; t++) {
-    const slice = shuffledPlayers.slice(
-      t * PLAYERS_PER_TEAM,
-      (t + 1) * PLAYERS_PER_TEAM
-    );
+    const slice = shuffledPlayers.slice(t * perTeam, (t + 1) * perTeam);
     const fallbackName =
       existingTeams[t]?.name ||
       shuffledNames[t % Math.max(1, shuffledNames.length)] ||
@@ -1363,7 +1367,7 @@ function performUnbiasedDraw() {
   setAdminUnsaved(true);
   renderAdminConsole(drawnTeams.map((t) => t.id));
   showToast(
-    `Unbiased draw complete (${teamCount} teams × ${PLAYERS_PER_TEAM} players)! Click Save & Publish.`
+    `Unbiased draw complete (${teamCount} teams × ${perTeam} players)! Click Save & Publish.`
   );
 }
 
@@ -1384,6 +1388,8 @@ function renderAdminConsole(flashTeamIds = []) {
     }
     document.getElementById("admin-team-count").value =
       appState.tournament.teams.length || 4;
+    document.getElementById("admin-players-per-team").value =
+      appState.tournament.teams[0]?.players?.length || DEFAULT_PLAYERS_PER_TEAM;
     appState.poolInitialized = true;
   }
   updatePoolCountBadge();
@@ -1396,12 +1402,13 @@ function renderAdminConsole(flashTeamIds = []) {
     setAdminUnsaved(false);
   }
 
+  const perTeam = getPlayersPerTeam();
   const listEl = document.getElementById("admin-teams-list");
   const canRemove = appState.adminDraftTeams.length > 2;
 
   listEl.innerHTML = appState.adminDraftTeams
     .map((team, idx) => {
-      const playerInputs = Array.from({ length: PLAYERS_PER_TEAM }, (_, pIdx) => {
+      const playerInputs = Array.from({ length: perTeam }, (_, pIdx) => {
         const pName = team.players[pIdx]?.name || "";
         return `
           <div class="field-group">
@@ -1416,7 +1423,7 @@ function renderAdminConsole(flashTeamIds = []) {
       return `
       <div class="admin-team-card" data-admin-team-id="${escapeHtml(team.id)}">
         <div class="admin-team-card-head">
-          <span>Team ${idx + 1} (${PLAYERS_PER_TEAM} Players)</span>
+          <span>Team ${idx + 1} (${perTeam} Player${perTeam === 1 ? "" : "s"})</span>
           ${
             canRemove
               ? `<button type="button" class="btn btn-ghost btn-sm" data-remove-team="${escapeHtml(
@@ -1569,7 +1576,7 @@ function addDraftTeam() {
   appState.adminDraftTeams.push({
     id: teamId,
     name: randomName,
-    players: Array.from({ length: PLAYERS_PER_TEAM }, (_, idx) => ({
+    players: Array.from({ length: getPlayersPerTeam() }, (_, idx) => ({
       id: `p_${suffix}_${idx + 1}`,
       name: `Player ${idx + 1}`,
     })),
@@ -1591,6 +1598,7 @@ function removeDraftTeam(teamId) {
 }
 
 function validateAndCleanDraftTeams() {
+  const perTeam = getPlayersPerTeam();
   const cleaned = [];
   for (let i = 0; i < appState.adminDraftTeams.length; i++) {
     const t = appState.adminDraftTeams[i];
@@ -1600,10 +1608,10 @@ function validateAndCleanDraftTeams() {
       return null;
     }
     const cleanedPlayers = [];
-    for (let pIdx = 0; pIdx < PLAYERS_PER_TEAM; pIdx++) {
+    for (let pIdx = 0; pIdx < perTeam; pIdx++) {
       const pName = String(t.players?.[pIdx]?.name || "").trim();
       if (!pName) {
-        showToast(`Team ${i + 1} must have all ${PLAYERS_PER_TEAM} player names.`);
+        showToast(`Team ${i + 1} must have all ${perTeam} player names.`);
         return null;
       }
       cleanedPlayers.push({
@@ -1852,6 +1860,13 @@ function wireEvents() {
   document
     .getElementById("admin-team-count")
     .addEventListener("input", updatePlayerPoolBadge);
+
+  document
+    .getElementById("admin-players-per-team")
+    .addEventListener("input", () => {
+      updatePlayerPoolBadge();
+      renderAdminConsole();
+    });
 
   document
     .getElementById("admin-player-pool-input")
