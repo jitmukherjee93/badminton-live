@@ -1190,6 +1190,28 @@ body {
   font-size: 0.9rem;
 }
 
+.draw-box {
+  background: rgba(8, 16, 28, 0.52);
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.draw-config-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.admin-players-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
 .admin-security-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

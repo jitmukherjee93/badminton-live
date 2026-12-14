@@ -60,6 +60,39 @@
         </div>
       </div>
 
+      <!-- Unbiased Player Draw (5 Players per Team) -->
+      <div class="draw-box">
+        <div class="card-header">
+          <div>
+            <h3>🎯 Unbiased Team Draw (5 Players / Team)</h3>
+            <p class="helper-text mb-0">Set total teams, enter all finalised player names, then run an unbiased random draw.</p>
+          </div>
+          <span id="player-pool-count-badge" class="badge">0 / 20 players</span>
+        </div>
+
+        <div class="draw-config-row">
+          <div class="field-group">
+            <label for="admin-team-count">Total Teams (2–11)</label>
+            <input id="admin-team-count" class="input" type="number" min="2" max="11" value="4" />
+          </div>
+          <div class="field-group">
+            <label>Players per Team</label>
+            <input class="input" type="text" value="5 Players" disabled />
+          </div>
+        </div>
+
+        <textarea id="admin-player-pool-input" class="input pool-textarea" rows="5" placeholder="Enter all finalised player names (one per line or comma-separated)..."></textarea>
+
+        <div class="randomiser-actions">
+          <button id="perform-draw-btn" class="btn btn-primary" type="button">
+            🎲 Perform Unbiased Draw
+          </button>
+          <button id="fill-sample-players-btn" class="btn btn-ghost btn-sm" type="button">
+            ↺ Fill Sample Players
+          </button>
+        </div>
+      </div>
+
       <!-- Team Name Randomiser -->
       <div class="randomiser-box">
         <div class="card-header">
