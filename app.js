@@ -739,10 +739,12 @@ function countPlayerGroupSets(matches, team) {
 function renderTeamLineupPicker(containerId, team, setObj, side, setIndex) {
   const container = document.getElementById(containerId);
   if (!container) return;
-  if (!team) {
+  if (!team || setObj?.locked) {
     container.innerHTML = "";
+    container.classList.add("hidden");
     return;
   }
+  container.classList.toggle("hidden", !appState.isScorer);
 
   const match = getActiveMatch();
   const selectedIds = getSetLineupIds(setObj, team, side);
@@ -934,6 +936,10 @@ function renderScoreboard() {
   document
     .getElementById("reopen-match-btn")
     .classList.toggle("hidden", match.status !== "completed");
+
+  const lockBtn = document.getElementById("lock-lineup-btn");
+  lockBtn.classList.toggle("hidden", !canScore);
+  lockBtn.textContent = currentSet.locked ? "🔓 Unlock Players" : "🔒 Lock Players";
 
   // Match selector dropdown
   const selector = document.getElementById("match-selector");
@@ -1286,6 +1292,35 @@ async function switchSet(setIndex) {
   if (!match) return;
   match.activeSet = setIndex;
   await persistTournament(next);
+}
+
+async function toggleSetLineupLock() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match) return;
+  const teamA = next.teams.find((t) => t.id === match.teamAId);
+  const teamB = next.teams.find((t) => t.id === match.teamBId);
+  if (!teamA || !teamB) return;
+
+  const setObj = match.sets[match.activeSet];
+  if (!setObj.locked) {
+    const aIds = getSetLineupIds(setObj, teamA, "A");
+    const bIds = getSetLineupIds(setObj, teamB, "B");
+    if (aIds.length !== 2 || bIds.length !== 2) {
+      showToast("Select exactly 2 players for both teams before locking.");
+      return;
+    }
+    setObj.lineupA = aIds;
+    setObj.lineupB = bIds;
+    setObj.locked = true;
+    await persistTournament(next);
+    showToast(`Set ${match.activeSet + 1} players locked!`);
+  } else {
+    setObj.locked = false;
+    await persistTournament(next);
+    showToast(`Set ${match.activeSet + 1} players unlocked.`);
+  }
 }
 
 async function completeMatchManually() {
@@ -1976,6 +2011,9 @@ function wireEvents() {
 
   // Server toggle & match completion
   document.getElementById("toggle-server-btn").addEventListener("click", toggleServer);
+  document
+    .getElementById("lock-lineup-btn")
+    .addEventListener("click", toggleSetLineupLock);
   document
     .getElementById("complete-match-btn")
     .addEventListener("click", completeMatchManually);
