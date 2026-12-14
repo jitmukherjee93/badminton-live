@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+play import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getFirestore,
   doc,
@@ -707,6 +707,35 @@ function formatSetLineupNames(setObj, team, side) {
   return playing.length ? playing.map((p) => p.name).join(" & ") : formatTeamPlayers(team);
 }
 
+function countPlayerSetsInMatch(match, team, side, playerId) {
+  let count = 0;
+  for (let i = 0; i < match.sets.length; i++) {
+    if (getSetLineupIds(match.sets[i], team, side).includes(playerId)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function countPlayerGroupSets(matches, team) {
+  const counts = new Map(team.players.map((p) => [p.id, 0]));
+  for (const m of matches) {
+    if (m.stage !== "group") continue;
+    const isA = m.teamAId === team.id;
+    const isB = m.teamBId === team.id;
+    if (!isA && !isB) continue;
+    if (m.status !== "completed" && m.status !== "live") continue;
+    const side = isA ? "A" : "B";
+    for (const s of m.sets) {
+      if (s.a === 0 && s.b === 0 && m.status !== "completed") continue;
+      for (const pid of getSetLineupIds(s, team, side)) {
+        if (counts.has(pid)) counts.set(pid, counts.get(pid) + 1);
+      }
+    }
+  }
+  return counts;
+}
+
 function renderTeamLineupPicker(containerId, team, setObj, side, setIndex) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -715,8 +744,10 @@ function renderTeamLineupPicker(containerId, team, setObj, side, setIndex) {
     return;
   }
 
+  const match = getActiveMatch();
   const selectedIds = getSetLineupIds(setObj, team, side);
   const isExactTwo = selectedIds.length === 2;
+  const rrCounts = countPlayerGroupSets(appState.tournament.matches, team);
 
   container.innerHTML = `
     <div class="lineup-head">
@@ -727,9 +758,19 @@ function renderTeamLineupPicker(containerId, team, setObj, side, setIndex) {
       ${team.players
         .map((p) => {
           const checked = selectedIds.includes(p.id) ? "checked" : "";
+          const matchSets = match
+            ? countPlayerSetsInMatch(match, team, side, p.id)
+            : 0;
+          const rrSets = rrCounts.get(p.id) || 0;
+          const hint =
+            matchSets >= 2
+              ? " (max 2/2)"
+              : rrSets === 0
+              ? " (0 RR)"
+              : "";
           return `
             <label class="lineup-item">
-              <span>${escapeHtml(p.name)}</span>
+              <span>${escapeHtml(p.name)}${escapeHtml(hint)}</span>
               <input type="checkbox" data-lineup-side="${side}" data-player-id="${escapeHtml(
             p.id
           )}" ${checked} />
@@ -765,6 +806,13 @@ async function toggleSetLineupPlayer(side, playerId, isChecked, checkboxEl) {
     if (current.length >= 2) {
       if (checkboxEl) checkboxEl.checked = false;
       showToast("Exactly 2 players can play a set. Uncheck one player first.");
+      return;
+    }
+    const setsPlayedInMatch = countPlayerSetsInMatch(match, team, side, playerId);
+    if (setsPlayedInMatch >= 2) {
+      if (checkboxEl) checkboxEl.checked = false;
+      const pName = team.players.find((p) => p.id === playerId)?.name || "Player";
+      showToast(`${pName} can play at most 2 sets in a match.`);
       return;
     }
     if (!current.includes(playerId)) current.push(playerId);
@@ -1258,6 +1306,34 @@ async function completeMatchManually() {
     match.winnerId = totalA > totalB ? match.teamAId : match.teamBId;
   } else {
     match.winnerId = aWins > bWins ? match.teamAId : match.teamBId;
+  }
+
+  // Round-robin validation: if this is a team's final group match, every player must have >= 1 set
+  if (match.stage === "group") {
+    match.status = "completed";
+    for (const tid of [match.teamAId, match.teamBId]) {
+      const remaining = next.matches.filter(
+        (m) =>
+          m.stage === "group" &&
+          m.status !== "completed" &&
+          (m.teamAId === tid || m.teamBId === tid)
+      ).length;
+      if (remaining === 0) {
+        const team = next.teams.find((t) => t.id === tid);
+        if (team) {
+          const rrCounts = countPlayerGroupSets(next.matches, team);
+          const unplayed = team.players.filter((p) => (rrCounts.get(p.id) || 0) === 0);
+          if (unplayed.length > 0) {
+            showToast(
+              `Round-robin rule: ${unplayed
+                .map((p) => p.name)
+                .join(", ")} (${team.name}) must play at least 1 set.`
+            );
+            return;
+          }
+        }
+      }
+    }
   }
 
   match.status = "completed";
