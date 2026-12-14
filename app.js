@@ -689,6 +689,96 @@ function renderBannerAndMode() {
   }
 }
 
+function getSetLineupIds(setObj, team, side) {
+  if (!team) return [];
+  const key = side === "A" ? "lineupA" : "lineupB";
+  const validIds = new Set(team.players.map((p) => p.id));
+  const saved = Array.isArray(setObj?.[key])
+    ? setObj[key].filter((id) => validIds.has(id))
+    : null;
+  if (saved && saved.length > 0) return saved.slice(0, 2);
+  return team.players.slice(0, 2).map((p) => p.id);
+}
+
+function formatSetLineupNames(setObj, team, side) {
+  if (!team) return "TBD";
+  const ids = new Set(getSetLineupIds(setObj, team, side));
+  const playing = team.players.filter((p) => ids.has(p.id));
+  return playing.length ? playing.map((p) => p.name).join(" & ") : formatTeamPlayers(team);
+}
+
+function renderTeamLineupPicker(containerId, team, setObj, side, setIndex) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  if (!team) {
+    container.innerHTML = "";
+    return;
+  }
+
+  const selectedIds = getSetLineupIds(setObj, team, side);
+  const isExactTwo = selectedIds.length === 2;
+
+  container.innerHTML = `
+    <div class="lineup-head">
+      <span>Set ${setIndex + 1} Playing (2)</span>
+      <span class="lineup-count ${isExactTwo ? "" : "incomplete"}">${selectedIds.length}/2</span>
+    </div>
+    <div class="lineup-list">
+      ${team.players
+        .map((p) => {
+          const checked = selectedIds.includes(p.id) ? "checked" : "";
+          return `
+            <label class="lineup-item">
+              <span>${escapeHtml(p.name)}</span>
+              <input type="checkbox" data-lineup-side="${side}" data-player-id="${escapeHtml(
+            p.id
+          )}" ${checked} />
+            </label>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  container.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    cb.addEventListener("change", () => {
+      toggleSetLineupPlayer(side, cb.dataset.playerId, cb.checked, cb);
+    });
+  });
+}
+
+async function toggleSetLineupPlayer(side, playerId, isChecked, checkboxEl) {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match) return;
+  const team = next.teams.find(
+    (t) => t.id === (side === "A" ? match.teamAId : match.teamBId)
+  );
+  if (!team) return;
+
+  const setObj = match.sets[match.activeSet];
+  const key = side === "A" ? "lineupA" : "lineupB";
+  let current = getSetLineupIds(setObj, team, side);
+
+  if (isChecked) {
+    if (current.length >= 2) {
+      if (checkboxEl) checkboxEl.checked = false;
+      showToast("Exactly 2 players can play a set. Uncheck one player first.");
+      return;
+    }
+    if (!current.includes(playerId)) current.push(playerId);
+  } else {
+    current = current.filter((id) => id !== playerId);
+    if (current.length < 2) {
+      showToast("Select 2 players for this set.");
+    }
+  }
+
+  setObj[key] = current;
+  await persistTournament(next);
+}
+
 function renderScoreboard() {
   const match = getActiveMatch();
   if (!match) return;
@@ -734,14 +824,25 @@ function renderScoreboard() {
   const currentSet = match.sets[match.activeSet] || { a: 0, b: 0 };
 
   document.getElementById("team-a-name").textContent = teamA ? teamA.name : "TBD";
-  document.getElementById("team-a-players").textContent = formatTeamPlayers(teamA);
+  document.getElementById("team-a-players").textContent = formatSetLineupNames(
+    currentSet,
+    teamA,
+    "A"
+  );
   document.getElementById("team-a-sets").textContent = `Sets Won: ${aWins}`;
   document.getElementById("team-a-score").textContent = currentSet.a;
 
   document.getElementById("team-b-name").textContent = teamB ? teamB.name : "TBD";
-  document.getElementById("team-b-players").textContent = formatTeamPlayers(teamB);
+  document.getElementById("team-b-players").textContent = formatSetLineupNames(
+    currentSet,
+    teamB,
+    "B"
+  );
   document.getElementById("team-b-sets").textContent = `Sets Won: ${bWins}`;
   document.getElementById("team-b-score").textContent = currentSet.b;
+
+  renderTeamLineupPicker("team-a-lineup", teamA, currentSet, "A", match.activeSet);
+  renderTeamLineupPicker("team-b-lineup", teamB, currentSet, "B", match.activeSet);
 
   document.getElementById("active-set-label").textContent = `Set ${match.activeSet + 1}`;
 

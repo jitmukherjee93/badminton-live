@@ -1212,6 +1212,67 @@ body {
   gap: 8px;
 }
 
+.lineup-box {
+  width: 100%;
+  margin: 6px 0 8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(15, 27, 45, 0.75);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.lineup-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--cyan);
+  margin-bottom: 6px;
+}
+
+.lineup-count {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--success-dim);
+  color: var(--success);
+}
+
+.lineup-count.incomplete {
+  background: var(--warning-dim);
+  color: var(--warning);
+}
+
+.lineup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lineup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.lineup-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lineup-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
 .admin-security-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
