@@ -6,13 +6,16 @@ A mobile-first, real-time **Badminton Doubles Tournament** scoreboard and fan hu
 
 - **Round-Robin + Knockouts**: 6-team round-robin group stage (15 matches) followed by Semi-Finals (Top 4) and Championship Final.
 - **Live Standings**: Automatic **Played (`P`)**, **Won (`W`)**, **Lost (`L`)**, **Point Difference (`PD`)**, and **Points (`Pts`)** calculations with automatic Qualification (**`Q`**) and Elimination (**`E`**) badges.
+- **PIN-Protected Admin Mode** *(default PIN: `9999`)*:
+  - Edit tournament title, doubles team names, and player names live
+  - **Team Name Randomiser**: Paste or edit a list of candidate team names and roll a random name for any individual team (`🎲`) or randomize unique names across all teams at once
+  - Add/remove teams, rebuild round-robin fixtures, update Admin/Scorer PINs, and reset scores/polls
 - **PIN-Protected Scorer Mode** *(default PIN: `1234`)*:
   - Large touch-friendly `+1` / `-1` score buttons
   - Server toggle with live shuttlecock service indicator
   - Best-of-3 Set Switcher (`Set 1`, `Set 2`, `Set 3`)
   - Automatic BWF set-win (`21` with 2-point lead, cap at `30`) & match-win detection
   - One-click **Seed Semi-Finals (Top 4)** (`#1 vs #4`, `#2 vs #3`) and **Seed Final**
-  - Editable team/player names, customizable Scorer PIN, and tournament reset
 - **Audience Mode (Default Read-Only)**:
   - Live real-time updates via Firestore `onSnapshot`
   - **Share Link** button (Web Share API with clipboard fallback)

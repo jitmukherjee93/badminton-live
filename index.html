@@ -31,13 +31,106 @@
         </button>
         <button id="mode-toggle-btn" class="btn btn-outline btn-sm" type="button">
           <span id="mode-icon" aria-hidden="true">🔒</span>
-          <span id="mode-label">Scorer Mode</span>
+          <span id="mode-label">Scorer</span>
+        </button>
+        <button id="admin-toggle-btn" class="btn btn-outline btn-sm" type="button">
+          <span id="admin-icon" aria-hidden="true">🛡️</span>
+          <span id="admin-label">Admin</span>
         </button>
       </div>
     </header>
 
     <!-- Mode / Config Notice Banner -->
     <div id="mode-banner" class="banner hidden" role="status"></div>
+
+    <!-- ==================== ADMIN CONSOLE (ADMIN MODE ONLY) ==================== -->
+    <section id="admin-console-card" class="card admin-only admin-console-card hidden" aria-labelledby="admin-heading">
+      <div class="card-header">
+        <div>
+          <h2 id="admin-heading">🛡️ Admin Console</h2>
+          <p class="helper-text mb-0">Manage tournament title, team names, players, and random name assignments.</p>
+        </div>
+        <span class="badge badge-admin">Admin Unlocked</span>
+      </div>
+
+      <div class="admin-section">
+        <div class="field-group">
+          <label for="admin-tournament-title">Tournament Title</label>
+          <input id="admin-tournament-title" class="input" type="text" maxlength="60" placeholder="Badminton Doubles Open" />
+        </div>
+      </div>
+
+      <!-- Team Name Randomiser -->
+      <div class="randomiser-box">
+        <div class="card-header">
+          <div>
+            <h3>🎲 Team Name Randomiser</h3>
+            <p class="helper-text mb-0">Enter candidate team names (one per line or comma-separated), then roll for any team or all teams.</p>
+          </div>
+          <span id="pool-count-badge" class="badge">0 names</span>
+        </div>
+
+        <textarea id="team-name-pool-input" class="input pool-textarea" rows="4" placeholder="Enter team names (one per line or comma-separated)..."></textarea>
+
+        <div class="randomiser-actions">
+          <button id="randomize-all-btn" class="btn btn-admin" type="button">
+            🎲 Randomize All Team Names
+          </button>
+          <button id="reset-pool-btn" class="btn btn-ghost btn-sm" type="button">
+            ↺ Default Name List
+          </button>
+          <button id="add-team-btn" class="btn btn-secondary btn-sm" type="button">
+            ➕ Add Doubles Team
+          </button>
+        </div>
+      </div>
+
+      <!-- Teams & Players Editor -->
+      <div class="admin-section">
+        <div class="card-header">
+          <h3>Teams &amp; Players</h3>
+          <span id="admin-unsaved-badge" class="badge badge-warning hidden">Unsaved changes</span>
+        </div>
+        <div id="admin-teams-list" class="admin-teams-list"></div>
+
+        <div class="admin-save-row">
+          <button id="save-admin-teams-btn" class="btn btn-primary" type="button">
+            💾 Save &amp; Publish Changes
+          </button>
+          <button id="rebuild-schedule-btn" class="btn btn-outline" type="button" title="Regenerate round-robin fixtures using the current teams">
+            🔄 Rebuild Round-Robin Schedule
+          </button>
+        </div>
+      </div>
+
+      <!-- Security & Reset -->
+      <details class="admin-details">
+        <summary>⚙️ Security PINs &amp; Tournament Reset</summary>
+        <div class="admin-security-grid">
+          <form id="admin-scorer-pin-form" class="inline-pin-form">
+            <div class="field-group">
+              <label for="admin-scorer-pin-input">Scorer PIN (default: 1234)</label>
+              <input id="admin-scorer-pin-input" class="input" type="text" inputmode="numeric" minlength="4" maxlength="12" placeholder="New Scorer PIN" required />
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm">Update Scorer PIN</button>
+          </form>
+
+          <form id="admin-pin-change-form" class="inline-pin-form">
+            <div class="field-group">
+              <label for="admin-new-pin-input">Admin PIN (default: 9999)</label>
+              <input id="admin-new-pin-input" class="input" type="text" inputmode="numeric" minlength="4" maxlength="12" placeholder="New Admin PIN" required />
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm">Update Admin PIN</button>
+          </form>
+        </div>
+
+        <div class="danger-zone">
+          <h4>Reset Tournament</h4>
+          <p class="helper-text">Clears all match scores, knockout seeding, and fan poll votes while keeping your teams and players.</p>
+          <button id="admin-reset-tournament-btn" class="btn btn-danger btn-sm" type="button">Reset All Scores &amp; Polls</button>
+        </div>
+      </details>
+    </section>
 
     <!-- Mobile-first Section Tabs -->
     <nav class="tab-nav" aria-label="Tournament sections">
@@ -163,12 +256,6 @@
               <button id="seed-final-btn" class="btn btn-secondary" type="button">
                 🏆 Seed Final (SF Winners)
               </button>
-              <button id="edit-teams-btn" class="btn btn-outline" type="button">
-                👥 Edit Teams &amp; Players
-              </button>
-              <button id="settings-btn" class="btn btn-ghost" type="button">
-                ⚙️ PIN &amp; Reset
-              </button>
             </div>
           </div>
         </div>
@@ -292,47 +379,22 @@
     </div>
   </div>
 
-  <!-- Edit Teams Modal -->
-  <div id="teams-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="teams-modal-title">
-    <div class="modal-card modal-lg">
-      <div class="modal-header">
-        <h3 id="teams-modal-title">Edit Doubles Teams &amp; Players</h3>
-        <button class="icon-close" data-close-modal="teams-modal" type="button" aria-label="Close">✕</button>
-      </div>
-      <form id="teams-form">
-        <div class="field-group">
-          <label for="edit-tournament-name">Tournament Title</label>
-          <input id="edit-tournament-name" class="input" type="text" maxlength="60" required />
-        </div>
-        <div id="teams-editor-list" class="teams-editor-list"></div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" data-close-modal="teams-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Changes</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Settings & Reset Modal -->
-  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+  <!-- Admin PIN Modal -->
+  <div id="admin-pin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="admin-pin-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="settings-modal-title">Scorer Settings</h3>
-        <button class="icon-close" data-close-modal="settings-modal" type="button" aria-label="Close">✕</button>
+        <h3 id="admin-pin-modal-title">Unlock Admin Mode</h3>
+        <button class="icon-close" data-close-modal="admin-pin-modal" type="button" aria-label="Close">✕</button>
       </div>
-      <form id="pin-change-form" class="stack-form">
-        <div class="field-group">
-          <label for="new-pin-input">Update Scorer PIN</label>
-          <input id="new-pin-input" class="input" type="text" inputmode="numeric" minlength="4" maxlength="12" placeholder="New PIN (min 4 chars)" />
+      <p class="helper-text">Enter the Admin PIN to edit team names, players, randomise names, or reset tournament data. (Default: <code>9999</code>)</p>
+      <form id="admin-pin-form">
+        <input id="admin-pin-input" class="input pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="Enter Admin PIN" autocomplete="off" required />
+        <p id="admin-pin-error" class="error-text hidden">Incorrect Admin PIN. Please try again.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="admin-pin-modal">Cancel</button>
+          <button type="submit" class="btn btn-admin">Unlock Admin</button>
         </div>
-        <button type="submit" class="btn btn-secondary">Save New PIN</button>
       </form>
-      <hr class="divider" />
-      <div class="danger-zone">
-        <h4>Reset Tournament</h4>
-        <p class="helper-text">Clears all match scores, bracket seeding, and poll votes back to fresh round-robin fixtures.</p>
-        <button id="reset-tournament-btn" class="btn btn-danger" type="button">Reset All Scores &amp; Polls</button>
-      </div>
     </div>
   </div>
 

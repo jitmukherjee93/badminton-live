@@ -27,8 +27,11 @@ export const APP_CONFIG = {
   // You can also override this via URL query string: ?t=my-tournament-id
   defaultTournamentId: "badminton-doubles-2026",
 
-  // Default 4-digit PIN for unlocking Scorer Mode (changeable inside Scorer Mode).
-  defaultScorerPin: "1234"
+  // Default 4-digit PIN for unlocking Scorer Mode (changeable inside Admin Mode).
+  defaultScorerPin: "1234",
+
+  // Default 4-digit PIN for unlocking Admin Mode (changeable inside Admin Mode).
+  defaultAdminPin: "9999"
 };
 
 /**

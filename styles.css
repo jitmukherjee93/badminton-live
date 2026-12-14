@@ -1027,3 +1027,184 @@ body {
     padding: 10px 6px;
   }
 }
+
+/* ==================== ADMIN MODE & RANDOMISER ==================== */
+.mb-0 {
+  margin-bottom: 0 !important;
+}
+
+.banner.banner-admin {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: var(--warning-dim);
+  color: #fef3c7;
+}
+
+.btn-outline.active-admin {
+  background: var(--warning-dim);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.btn-admin {
+  background: var(--warning);
+  color: #08101c;
+}
+
+.btn-admin:hover:not(:disabled) {
+  background: #fcd34d;
+}
+
+.badge-admin {
+  background: var(--warning-dim);
+  color: var(--warning);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.badge-warning {
+  background: var(--warning-dim);
+  color: #fde68a;
+}
+
+.admin-console-card {
+  margin-bottom: 14px;
+  border-color: rgba(251, 191, 36, 0.35);
+  background: linear-gradient(165deg, #1b2436 0%, #111c2e 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.randomiser-box {
+  background: rgba(8, 16, 28, 0.52);
+  border: 1px dashed rgba(251, 191, 36, 0.4);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pool-textarea {
+  resize: vertical;
+  min-height: 88px;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
+.randomiser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-teams-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-team-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-team-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--warning);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-team-fields {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 8px;
+}
+
+.input-with-btn {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.input-with-btn .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-dice {
+  padding: 0 12px;
+  min-width: 42px;
+  font-size: 1rem;
+  background: var(--warning-dim);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fef3c7;
+}
+
+.btn-dice:hover {
+  background: rgba(251, 191, 36, 0.28);
+}
+
+.input-flash {
+  animation: flashGlow 0.55s ease;
+}
+
+@keyframes flashGlow {
+  0% { box-shadow: 0 0 0 2px var(--warning); }
+  100% { box-shadow: none; }
+}
+
+.admin-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.admin-details {
+  background: rgba(8, 16, 28, 0.45);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.admin-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.admin-security-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.inline-pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 680px) {
+  .admin-team-fields {
+    grid-template-columns: 1fr;
+  }
+}

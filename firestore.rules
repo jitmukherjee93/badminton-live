@@ -13,14 +13,16 @@ rules_version = '2';
 //   - Audience Mode: public read-only scoreboard + public device-ID voting.
 //   - Scorer Mode: gated by a client-side PIN (`scorerPin`) stored on the
 //     tournament document and checked in browser JS (`app.js`).
+//   - Admin Mode: gated by an optional client-side PIN (`adminPin`) stored on
+//     the tournament document and checked in browser JS (`app.js`).
 //
 // Known Trade-Offs (inherent to no-auth, zero-backend architecture):
 //   1. Because Firebase Auth is not used, Firestore rules cannot
-//      cryptographically distinguish an authorized Scorer from an unauthenticated
-//      client calling the Firestore REST/Web SDK directly.
+//      cryptographically distinguish an authorized Scorer/Admin from an
+//      unauthenticated client calling the Firestore REST/Web SDK directly.
 //   2. Because `app.js` reads `tournaments/{tournamentId}` in Audience Mode to
-//      render the scoreboard and verify the PIN locally, `scorerPin` is visible
-//      to anyone inspecting the fetched document.
+//      render the scoreboard and verify the PIN locally, `scorerPin` and
+//      `adminPin` (when set) are visible to anyone inspecting the fetched document.
 //   3. One-vote-per-device (`deviceId` in `localStorage`) prevents casual
 //      duplicate voting via immutable receipt docs, but a determined user can
 //      clear browser storage or craft a new `deviceId`.
@@ -44,13 +46,14 @@ rules_version = '2';
 //
 // 1. Collection: tournaments
 //    Document ID: {tournamentId} matching ^[a-zA-Z0-9_-]{3,48}$
-//    Fields (all required, no extra fields allowed):
-//      - title: string (1..80 chars)
-//      - scorerPin: string (4..20 chars)
-//      - teams: list (max 16 items)
-//      - matches: list (max 64 items)
-//      - activeMatchId: string (1..40 chars)
-//      - updatedAt: number (> 0, epoch ms from Date.now())
+//    Fields (no extra fields allowed):
+//      - title: string (required, 1..80 chars)
+//      - scorerPin: string (required, 4..20 chars)
+//      - adminPin: string (optional, 4..20 chars when present)
+//      - teams: list (required, max 16 items)
+//      - matches: list (required, max 64 items)
+//      - activeMatchId: string (required, 1..40 chars)
+//      - updatedAt: number (required, > 0, epoch ms from Date.now())
 //
 // 2. Subcollection: tournaments/{tournamentId}/meta
 //    Document ID: 'polls' only
@@ -123,7 +126,7 @@ service cloud.firestore {
     // ========================================================================
 
     function isValidTournament(data) {
-      return hasExactFields(data, [
+      return hasRequiredFields(data, [
           'title',
           'scorerPin',
           'teams',
@@ -131,8 +134,18 @@ service cloud.firestore {
           'activeMatchId',
           'updatedAt'
         ]) &&
+        hasOnlyAllowedFields(data, [
+          'title',
+          'scorerPin',
+          'adminPin',
+          'teams',
+          'matches',
+          'activeMatchId',
+          'updatedAt'
+        ]) &&
         validStringLength(data.title, 1, 80) &&
         validStringLength(data.scorerPin, 4, 20) &&
+        (!('adminPin' in data) || validStringLength(data.adminPin, 4, 20)) &&
         isValidList(data.teams, 16) &&
         isValidList(data.matches, 64) &&
         validStringLength(data.activeMatchId, 1, 40) &&

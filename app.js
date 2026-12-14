@@ -16,6 +16,27 @@ const STORAGE_DEVICE_KEY = "badminton_live_device_id";
 const STORAGE_VOTED_POTM_KEY = "badminton_live_voted_potm";
 const STORAGE_VOTED_POTT_KEY = "badminton_live_voted_pott";
 const STORAGE_SCORER_SESSION_KEY = "badminton_live_scorer_unlocked";
+const STORAGE_ADMIN_SESSION_KEY = "badminton_live_admin_unlocked";
+const STORAGE_TEAM_POOL_KEY = "badminton_live_team_name_pool";
+
+const DEFAULT_TEAM_NAME_POOL = [
+  "Smash Bros",
+  "Net Ninjas",
+  "Drop Shot Duo",
+  "Court Kings",
+  "Shuttle Strikers",
+  "Baseline Blazers",
+  "Feather Fury",
+  "Apex Volleys",
+  "Thunder Smashes",
+  "Rally Rebels",
+  "Spin Doctors",
+  "Ace Chasers",
+  "Turbo Rackets",
+  "Skyline Shuttlers",
+  "Cross Court Crew",
+  "Match Point Masters",
+];
 
 function getTournamentId() {
   const params = new URLSearchParams(window.location.search);
@@ -187,6 +208,7 @@ function createInitialTournamentState() {
   return {
     title: "Badminton Doubles Open",
     scorerPin: APP_CONFIG.defaultScorerPin || "1234",
+    adminPin: APP_CONFIG.defaultAdminPin || "9999",
     teams,
     matches: [...groupMatches, ...knockouts],
     activeMatchId: groupMatches[0]?.id || "sf1",
@@ -333,6 +355,10 @@ const appState = {
   tournament: createInitialTournamentState(),
   polls: createInitialPollsState(),
   isScorer: sessionStorage.getItem(STORAGE_SCORER_SESSION_KEY) === "1",
+  isAdmin: sessionStorage.getItem(STORAGE_ADMIN_SESSION_KEY) === "1",
+  adminDraftTeams: null,
+  adminHasUnsaved: false,
+  poolInitialized: false,
   useCloud: false,
   db: null,
   fixtureFilter: "all",
@@ -367,6 +393,10 @@ function saveLocalVotesMap(key, map) {
 }
 
 async function persistTournament(nextTournament) {
+  nextTournament.scorerPin =
+    nextTournament.scorerPin || APP_CONFIG.defaultScorerPin || "1234";
+  nextTournament.adminPin =
+    nextTournament.adminPin || APP_CONFIG.defaultAdminPin || "9999";
   nextTournament.updatedAt = Date.now();
   appState.tournament = nextTournament;
   renderAll();
@@ -607,6 +637,9 @@ function renderBannerAndMode() {
   const modeBtn = document.getElementById("mode-toggle-btn");
   const modeIcon = document.getElementById("mode-icon");
   const modeLabel = document.getElementById("mode-label");
+  const adminBtn = document.getElementById("admin-toggle-btn");
+  const adminIcon = document.getElementById("admin-icon");
+  const adminLabel = document.getElementById("admin-label");
 
   document.getElementById("tournament-title").textContent =
     appState.tournament.title || "Badminton Doubles Open";
@@ -615,26 +648,40 @@ function renderBannerAndMode() {
     el.classList.toggle("hidden", !appState.isScorer);
   });
 
-  if (appState.isScorer) {
-    modeBtn.classList.add("active-scorer");
-    modeIcon.textContent = "🔓";
-    modeLabel.textContent = "Exit Scorer";
+  document.querySelectorAll(".admin-only").forEach((el) => {
+    el.classList.toggle("hidden", !appState.isAdmin);
+  });
+
+  modeBtn.classList.toggle("active-scorer", appState.isScorer);
+  modeIcon.textContent = appState.isScorer ? "🔓" : "🔒";
+  modeLabel.textContent = appState.isScorer ? "Exit Scorer" : "Scorer";
+
+  adminBtn.classList.toggle("active-admin", appState.isAdmin);
+  adminIcon.textContent = appState.isAdmin ? "🔓" : "🛡️";
+  adminLabel.textContent = appState.isAdmin ? "Exit Admin" : "Admin";
+
+  if (appState.isAdmin && appState.isScorer) {
+    banner.className = "banner banner-admin";
+    banner.textContent =
+      "Admin & Scorer Modes Active — Full team management, randomiser, and live scoring enabled.";
+    banner.classList.remove("hidden");
+  } else if (appState.isAdmin) {
+    banner.className = "banner banner-admin";
+    banner.textContent =
+      "Admin Mode Active — Edit team names, players, randomise names, or manage PINs and resets.";
+    banner.classList.remove("hidden");
+  } else if (appState.isScorer) {
     banner.className = "banner banner-scorer";
     banner.textContent =
       "Scorer Mode Active — Score changes, server toggles, and seeding sync live to all viewers.";
     banner.classList.remove("hidden");
+  } else if (!appState.useCloud) {
+    banner.className = "banner";
+    banner.textContent =
+      "Demo Mode (Local Sync): Paste your Firebase keys in firebase-config.js to enable live cloud sync across devices.";
+    banner.classList.remove("hidden");
   } else {
-    modeBtn.classList.remove("active-scorer");
-    modeIcon.textContent = "🔒";
-    modeLabel.textContent = "Scorer Mode";
-    if (!appState.useCloud) {
-      banner.className = "banner";
-      banner.textContent =
-        "Demo Mode (Local Sync): Paste your Firebase keys in firebase-config.js to enable live cloud sync across devices.";
-      banner.classList.remove("hidden");
-    } else {
-      banner.classList.add("hidden");
-    }
+    banner.classList.add("hidden");
   }
 }
 
@@ -987,6 +1034,7 @@ function renderPolls() {
 
 function renderAll() {
   renderBannerAndMode();
+  renderAdminConsole();
   renderScoreboard();
   renderStandings();
   renderMatchesAndBracket();
@@ -1187,69 +1235,317 @@ async function seedFinalFromSemis() {
   switchTab("live");
 }
 
-function openTeamsEditor() {
-  document.getElementById("edit-tournament-name").value =
-    appState.tournament.title || "";
-  const container = document.getElementById("teams-editor-list");
-  container.innerHTML = appState.tournament.teams
+// ============================================================================
+// Admin Mode & Team Name Randomiser
+// ============================================================================
+function parsePoolNames(rawText) {
+  const seen = new Set();
+  const result = [];
+  for (const part of String(rawText || "").split(/[\n,]+/)) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean.slice(0, 32));
+    }
+  }
+  return result;
+}
+
+function getStoredTeamPoolText() {
+  const saved = localStorage.getItem(STORAGE_TEAM_POOL_KEY);
+  return saved !== null ? saved : DEFAULT_TEAM_NAME_POOL.join("\n");
+}
+
+function updatePoolCountBadge() {
+  const textarea = document.getElementById("team-name-pool-input");
+  const names = parsePoolNames(textarea.value);
+  document.getElementById("pool-count-badge").textContent = `${names.length} name${
+    names.length === 1 ? "" : "s"
+  }`;
+  return names;
+}
+
+function setAdminUnsaved(flag) {
+  appState.adminHasUnsaved = flag;
+  document
+    .getElementById("admin-unsaved-badge")
+    .classList.toggle("hidden", !flag);
+}
+
+function renderAdminConsole(flashTeamIds = []) {
+  if (!appState.isAdmin) return;
+
+  if (!appState.poolInitialized) {
+    document.getElementById("team-name-pool-input").value =
+      getStoredTeamPoolText();
+    appState.poolInitialized = true;
+  }
+  updatePoolCountBadge();
+
+  if (!appState.adminDraftTeams || !appState.adminHasUnsaved) {
+    appState.adminDraftTeams = deepClone(appState.tournament.teams);
+    document.getElementById("admin-tournament-title").value =
+      appState.tournament.title || "Badminton Doubles Open";
+    setAdminUnsaved(false);
+  }
+
+  const listEl = document.getElementById("admin-teams-list");
+  const canRemove = appState.adminDraftTeams.length > 2;
+
+  listEl.innerHTML = appState.adminDraftTeams
     .map(
-      (team, i) => `
-      <div class="team-edit-row" data-team-id="${escapeHtml(team.id)}">
-        <div class="field-group">
-          <label>Pair ${i + 1} Name</label>
-          <input class="input edit-team-name" type="text" value="${escapeHtml(
-            team.name
-          )}" maxlength="32" required />
+      (team, idx) => `
+      <div class="admin-team-card" data-admin-team-id="${escapeHtml(team.id)}">
+        <div class="admin-team-card-head">
+          <span>Team ${idx + 1}</span>
+          ${
+            canRemove
+              ? `<button type="button" class="btn btn-ghost btn-sm" data-remove-team="${escapeHtml(
+                  team.id
+                )}" title="Remove this team">✕ Remove</button>`
+              : ""
+          }
         </div>
-        <div class="field-group">
-          <label>Player 1</label>
-          <input class="input edit-p1-name" type="text" value="${escapeHtml(
-            team.players[0]?.name || ""
-          )}" maxlength="32" required />
-        </div>
-        <div class="field-group">
-          <label>Player 2</label>
-          <input class="input edit-p2-name" type="text" value="${escapeHtml(
-            team.players[1]?.name || ""
-          )}" maxlength="32" required />
+        <div class="admin-team-fields">
+          <div class="field-group">
+            <label>Team Name</label>
+            <div class="input-with-btn">
+              <input class="input admin-team-name-input ${
+                flashTeamIds.includes(team.id) ? "input-flash" : ""
+              }" type="text" value="${escapeHtml(team.name)}" maxlength="32" required />
+              <button type="button" class="btn btn-dice" data-roll-team="${escapeHtml(
+                team.id
+              )}" title="Pick random name from list">🎲</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Player 1</label>
+            <input class="input admin-p1-input" type="text" value="${escapeHtml(
+              team.players[0]?.name || ""
+            )}" maxlength="32" required />
+          </div>
+          <div class="field-group">
+            <label>Player 2</label>
+            <input class="input admin-p2-input" type="text" value="${escapeHtml(
+              team.players[1]?.name || ""
+            )}" maxlength="32" required />
+          </div>
         </div>
       </div>
     `
     )
     .join("");
 
-  document.getElementById("teams-modal").classList.remove("hidden");
+  listEl.querySelectorAll(".admin-team-card").forEach((card) => {
+    const teamId = card.dataset.adminTeamId;
+    const team = appState.adminDraftTeams.find((t) => t.id === teamId);
+    if (!team) return;
+
+    card.querySelector(".admin-team-name-input").addEventListener("input", (e) => {
+      team.name = e.target.value;
+      setAdminUnsaved(true);
+    });
+    card.querySelector(".admin-p1-input").addEventListener("input", (e) => {
+      team.players[0].name = e.target.value;
+      setAdminUnsaved(true);
+    });
+    card.querySelector(".admin-p2-input").addEventListener("input", (e) => {
+      team.players[1].name = e.target.value;
+      setAdminUnsaved(true);
+    });
+
+    const rollBtn = card.querySelector("[data-roll-team]");
+    rollBtn?.addEventListener("click", () => randomizeSingleTeamName(teamId));
+
+    const removeBtn = card.querySelector("[data-remove-team]");
+    removeBtn?.addEventListener("click", () => removeDraftTeam(teamId));
+  });
 }
 
-async function saveTeamsEditor(event) {
-  event.preventDefault();
-  const next = deepClone(appState.tournament);
-  next.title =
-    document.getElementById("edit-tournament-name").value.trim() ||
-    "Badminton Doubles Open";
+function pickRandomNameForTeam(pool, excludeTeamId, currentName) {
+  const usedByOthers = new Set(
+    appState.adminDraftTeams
+      .filter((t) => t.id !== excludeTeamId)
+      .map((t) => t.name.trim().toLowerCase())
+  );
 
-  const rows = document.querySelectorAll(".team-edit-row");
-  rows.forEach((row) => {
-    const team = next.teams.find((t) => t.id === row.dataset.teamId);
-    if (!team) return;
-    team.name = row.querySelector(".edit-team-name").value.trim() || team.name;
-    team.players[0].name =
-      row.querySelector(".edit-p1-name").value.trim() || team.players[0].name;
-    team.players[1].name =
-      row.querySelector(".edit-p2-name").value.trim() || team.players[1].name;
+  let candidates = pool.filter(
+    (name) =>
+      !usedByOthers.has(name.toLowerCase()) &&
+      name.toLowerCase() !== String(currentName || "").trim().toLowerCase()
+  );
+
+  if (candidates.length === 0) {
+    candidates = pool.filter((name) => !usedByOthers.has(name.toLowerCase()));
+  }
+  if (candidates.length === 0) {
+    candidates = pool.filter(
+      (name) => name.toLowerCase() !== String(currentName || "").trim().toLowerCase()
+    );
+  }
+  if (candidates.length === 0) {
+    candidates = pool;
+  }
+
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+function randomizeSingleTeamName(teamId) {
+  const pool = updatePoolCountBadge();
+  if (pool.length === 0) {
+    showToast("Add at least one name to the randomiser list first.");
+    return;
+  }
+  const team = appState.adminDraftTeams?.find((t) => t.id === teamId);
+  if (!team) return;
+
+  const picked = pickRandomNameForTeam(pool, teamId, team.name);
+  team.name = picked;
+  setAdminUnsaved(true);
+  renderAdminConsole([teamId]);
+  showToast(`Assigned "${picked}" — click Save & Publish to apply.`);
+}
+
+function randomizeAllTeamNames() {
+  const pool = updatePoolCountBadge();
+  if (pool.length === 0) {
+    showToast("Add at least one name to the randomiser list first.");
+    return;
+  }
+  if (!appState.adminDraftTeams?.length) return;
+
+  const shuffled = [...pool];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  const flashed = [];
+  appState.adminDraftTeams.forEach((team, idx) => {
+    team.name = shuffled[idx % shuffled.length];
+    flashed.push(team.id);
   });
 
+  setAdminUnsaved(true);
+  renderAdminConsole(flashed);
+
+  if (pool.length < appState.adminDraftTeams.length) {
+    showToast(
+      `Randomized all teams (some names repeated because list has ${pool.length} names).`
+    );
+  } else {
+    showToast("Randomized unique team names! Click Save & Publish to apply.");
+  }
+}
+
+function addDraftTeam() {
+  if (!appState.adminDraftTeams) {
+    appState.adminDraftTeams = deepClone(appState.tournament.teams);
+  }
+  if (appState.adminDraftTeams.length >= 16) {
+    showToast("Maximum of 16 teams supported.");
+    return;
+  }
+
+  const suffix = Date.now().toString(36).slice(-4);
+  const pool = updatePoolCountBadge();
+  const teamId = `t_${suffix}`;
+  const randomName =
+    pool.length > 0
+      ? pickRandomNameForTeam(pool, teamId, "")
+      : `Team ${appState.adminDraftTeams.length + 1}`;
+
+  appState.adminDraftTeams.push({
+    id: teamId,
+    name: randomName,
+    players: [
+      { id: `p_${suffix}_1`, name: "Player 1" },
+      { id: `p_${suffix}_2`, name: "Player 2" },
+    ],
+  });
+  setAdminUnsaved(true);
+  renderAdminConsole([teamId]);
+}
+
+function removeDraftTeam(teamId) {
+  if (!appState.adminDraftTeams || appState.adminDraftTeams.length <= 2) {
+    showToast("At least 2 teams are required.");
+    return;
+  }
+  appState.adminDraftTeams = appState.adminDraftTeams.filter(
+    (t) => t.id !== teamId
+  );
+  setAdminUnsaved(true);
+  renderAdminConsole();
+}
+
+function validateAndCleanDraftTeams() {
+  const cleaned = [];
+  for (let i = 0; i < appState.adminDraftTeams.length; i++) {
+    const t = appState.adminDraftTeams[i];
+    const teamName = String(t.name || "").trim();
+    const p1 = String(t.players?.[0]?.name || "").trim();
+    const p2 = String(t.players?.[1]?.name || "").trim();
+    if (!teamName || !p1 || !p2) {
+      showToast(`Team ${i + 1} must have a team name and both player names.`);
+      return null;
+    }
+    cleaned.push({
+      id: t.id,
+      name: teamName.slice(0, 32),
+      players: [
+        { id: t.players[0].id, name: p1.slice(0, 32) },
+        { id: t.players[1].id, name: p2.slice(0, 32) },
+      ],
+    });
+  }
+  return cleaned;
+}
+
+async function saveAdminChanges(forceRebuildSchedule = false) {
+  if (!appState.isAdmin) return;
+  const cleanedTeams = validateAndCleanDraftTeams();
+  if (!cleanedTeams) return;
+
+  const next = deepClone(appState.tournament);
+  next.title =
+    document.getElementById("admin-tournament-title").value.trim() ||
+    "Badminton Doubles Open";
+
+  const oldIds = next.teams.map((t) => t.id).join(",");
+  const newIds = cleanedTeams.map((t) => t.id).join(",");
+  const rosterChanged = oldIds !== newIds;
+
+  next.teams = cleanedTeams;
+
+  if (forceRebuildSchedule || rosterChanged) {
+    const groupMatches = generateRoundRobinMatches(next.teams);
+    const knockouts = [
+      createEmptyMatch("sf1", "semifinal", "Semi-Final 1 (#1 vs #4)", null, null, "pending"),
+      createEmptyMatch("sf2", "semifinal", "Semi-Final 2 (#2 vs #3)", null, null, "pending"),
+      createEmptyMatch("final", "final", "Championship Final", null, null, "pending"),
+    ];
+    next.matches = [...groupMatches, ...knockouts];
+    next.activeMatchId = groupMatches[0]?.id || "sf1";
+  }
+
+  setAdminUnsaved(false);
   await persistTournament(next);
-  document.getElementById("teams-modal").classList.add("hidden");
-  showToast("Teams and players updated!");
+  showToast(
+    forceRebuildSchedule || rosterChanged
+      ? "Teams saved & round-robin schedule rebuilt!"
+      : "Team names & players published live!"
+  );
 }
 
 async function resetTournament() {
-  if (!appState.isScorer) return;
+  if (!appState.isAdmin) return;
   const fresh = createInitialTournamentState();
   fresh.scorerPin = appState.tournament.scorerPin || APP_CONFIG.defaultScorerPin;
+  fresh.adminPin = appState.tournament.adminPin || APP_CONFIG.defaultAdminPin;
   fresh.title = appState.tournament.title || fresh.title;
-  // Preserve current custom team/player names
   fresh.teams = deepClone(appState.tournament.teams);
   const groupMatches = generateRoundRobinMatches(fresh.teams);
   const knockouts = [
@@ -1258,7 +1554,7 @@ async function resetTournament() {
     createEmptyMatch("final", "final", "Championship Final", null, null, "pending"),
   ];
   fresh.matches = [...groupMatches, ...knockouts];
-  fresh.activeMatchId = groupMatches[0].id;
+  fresh.activeMatchId = groupMatches[0]?.id || "sf1";
 
   const freshPolls = createInitialPollsState();
   appState.polls = freshPolls;
@@ -1274,8 +1570,8 @@ async function resetTournament() {
   localStorage.removeItem(STORAGE_VOTED_POTM_KEY);
   localStorage.removeItem(STORAGE_VOTED_POTT_KEY);
 
+  setAdminUnsaved(false);
   await persistTournament(fresh);
-  document.getElementById("settings-modal").classList.add("hidden");
   showToast("Tournament scores & polls reset.");
 }
 
@@ -1398,33 +1694,107 @@ function wireEvents() {
     .getElementById("seed-final-btn")
     .addEventListener("click", seedFinalFromSemis);
 
-  // Modals
-  document.getElementById("edit-teams-btn").addEventListener("click", openTeamsEditor);
-  document.getElementById("teams-form").addEventListener("submit", saveTeamsEditor);
+  // Admin mode toggle
+  document.getElementById("admin-toggle-btn").addEventListener("click", () => {
+    if (appState.isAdmin) {
+      appState.isAdmin = false;
+      setAdminUnsaved(false);
+      sessionStorage.removeItem(STORAGE_ADMIN_SESSION_KEY);
+      renderAll();
+      showToast("Exited Admin Mode.");
+    } else {
+      document.getElementById("admin-pin-input").value = "";
+      document.getElementById("admin-pin-error").classList.add("hidden");
+      document.getElementById("admin-pin-modal").classList.remove("hidden");
+      setTimeout(() => document.getElementById("admin-pin-input").focus(), 40);
+    }
+  });
 
-  document.getElementById("settings-btn").addEventListener("click", () => {
-    document.getElementById("new-pin-input").value = "";
-    document.getElementById("settings-modal").classList.remove("hidden");
+  // Admin PIN form
+  document.getElementById("admin-pin-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const entered = document.getElementById("admin-pin-input").value.trim();
+    const expected = String(
+      appState.tournament.adminPin || APP_CONFIG.defaultAdminPin || "9999"
+    );
+    if (entered === expected) {
+      appState.isAdmin = true;
+      sessionStorage.setItem(STORAGE_ADMIN_SESSION_KEY, "1");
+      document.getElementById("admin-pin-modal").classList.add("hidden");
+      renderAll();
+      showToast("Admin Mode unlocked!");
+    } else {
+      document.getElementById("admin-pin-error").classList.remove("hidden");
+    }
+  });
+
+  // Admin Console events
+  document
+    .getElementById("admin-tournament-title")
+    .addEventListener("input", () => setAdminUnsaved(true));
+
+  document
+    .getElementById("team-name-pool-input")
+    .addEventListener("input", (e) => {
+      localStorage.setItem(STORAGE_TEAM_POOL_KEY, e.target.value);
+      updatePoolCountBadge();
+    });
+
+  document.getElementById("reset-pool-btn").addEventListener("click", () => {
+    const defText = DEFAULT_TEAM_NAME_POOL.join("\n");
+    document.getElementById("team-name-pool-input").value = defText;
+    localStorage.setItem(STORAGE_TEAM_POOL_KEY, defText);
+    updatePoolCountBadge();
+    showToast("Restored default team name list.");
   });
 
   document
-    .getElementById("pin-change-form")
+    .getElementById("randomize-all-btn")
+    .addEventListener("click", randomizeAllTeamNames);
+  document.getElementById("add-team-btn").addEventListener("click", addDraftTeam);
+  document
+    .getElementById("save-admin-teams-btn")
+    .addEventListener("click", () => saveAdminChanges(false));
+  document
+    .getElementById("rebuild-schedule-btn")
+    .addEventListener("click", () => saveAdminChanges(true));
+
+  document
+    .getElementById("admin-scorer-pin-form")
     .addEventListener("submit", async (e) => {
       e.preventDefault();
-      const newPin = document.getElementById("new-pin-input").value.trim();
+      const newPin = document
+        .getElementById("admin-scorer-pin-input")
+        .value.trim();
       if (newPin.length < 4) {
-        showToast("PIN must be at least 4 characters.");
+        showToast("Scorer PIN must be at least 4 characters.");
         return;
       }
       const next = deepClone(appState.tournament);
       next.scorerPin = newPin;
       await persistTournament(next);
-      document.getElementById("settings-modal").classList.add("hidden");
+      document.getElementById("admin-scorer-pin-input").value = "";
       showToast("Scorer PIN updated!");
     });
 
   document
-    .getElementById("reset-tournament-btn")
+    .getElementById("admin-pin-change-form")
+    .addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const newPin = document.getElementById("admin-new-pin-input").value.trim();
+      if (newPin.length < 4) {
+        showToast("Admin PIN must be at least 4 characters.");
+        return;
+      }
+      const next = deepClone(appState.tournament);
+      next.adminPin = newPin;
+      await persistTournament(next);
+      document.getElementById("admin-new-pin-input").value = "";
+      showToast("Admin PIN updated!");
+    });
+
+  document
+    .getElementById("admin-reset-tournament-btn")
     .addEventListener("click", resetTournament);
 
   // Close modal buttons & backdrop click
