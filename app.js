@@ -693,11 +693,10 @@ function getSetLineupIds(setObj, team, side) {
   if (!team) return [];
   const key = side === "A" ? "lineupA" : "lineupB";
   const validIds = new Set(team.players.map((p) => p.id));
-  const saved = Array.isArray(setObj?.[key])
-    ? setObj[key].filter((id) => validIds.has(id))
-    : null;
-  if (saved && saved.length > 0) return saved.slice(0, 2);
-  return team.players.slice(0, 2).map((p) => p.id);
+  if (Array.isArray(setObj?.[key])) {
+    return setObj[key].filter((id) => validIds.has(id)).slice(0, 2);
+  }
+  return [];
 }
 
 function formatSetLineupNames(setObj, team, side) {
