@@ -1,0 +1,1448 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot,
+  runTransaction,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig, APP_CONFIG, isFirebaseConfigured } from "./firebase-config.js";
+
+// ============================================================================
+// Constants & Utilities
+// ============================================================================
+const STORAGE_DEVICE_KEY = "badminton_live_device_id";
+const STORAGE_VOTED_POTM_KEY = "badminton_live_voted_potm";
+const STORAGE_VOTED_POTT_KEY = "badminton_live_voted_pott";
+const STORAGE_SCORER_SESSION_KEY = "badminton_live_scorer_unlocked";
+
+function getTournamentId() {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get("t");
+  if (raw && /^[a-zA-Z0-9_-]{3,48}$/.test(raw)) {
+    return raw;
+  }
+  return APP_CONFIG.defaultTournamentId;
+}
+
+const TOURNAMENT_ID = getTournamentId();
+
+function getOrCreateDeviceId() {
+  let id = localStorage.getItem(STORAGE_DEVICE_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_DEVICE_KEY, id);
+  }
+  return id;
+}
+
+const DEVICE_ID = getOrCreateDeviceId();
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function showToast(message) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => {
+    el.classList.add("hidden");
+  }, 2800);
+}
+
+// ============================================================================
+// Default Seed Data
+// ============================================================================
+function createDefaultTeams() {
+  return [
+    {
+      id: "t1",
+      name: "Smash Bros",
+      players: [
+        { id: "p1", name: "Aarav Mehta" },
+        { id: "p2", name: "Rohan Das" },
+      ],
+    },
+    {
+      id: "t2",
+      name: "Net Ninjas",
+      players: [
+        { id: "p3", name: "Vikram Rao" },
+        { id: "p4", name: "Kabir Sen" },
+      ],
+    },
+    {
+      id: "t3",
+      name: "Drop Shot Duo",
+      players: [
+        { id: "p5", name: "Maya Nair" },
+        { id: "p6", name: "Diya Kapoor" },
+      ],
+    },
+    {
+      id: "t4",
+      name: "Court Kings",
+      players: [
+        { id: "p7", name: "Arjun Verma" },
+        { id: "p8", name: "Siddharth Roy" },
+      ],
+    },
+    {
+      id: "t5",
+      name: "Shuttle Strikers",
+      players: [
+        { id: "p9", name: "Neha Joshi" },
+        { id: "p10", name: "Tara Iyer" },
+      ],
+    },
+    {
+      id: "t6",
+      name: "Baseline Blazers",
+      players: [
+        { id: "p11", name: "Karan Gill" },
+        { id: "p12", name: "Dev Malhotra" },
+      ],
+    },
+  ];
+}
+
+function createEmptyMatch(id, stage, label, teamAId, teamBId, status = "pending") {
+  return {
+    id,
+    stage,
+    label,
+    teamAId,
+    teamBId,
+    sets: [
+      { a: 0, b: 0 },
+      { a: 0, b: 0 },
+      { a: 0, b: 0 },
+    ],
+    activeSet: 0,
+    server: "A",
+    status,
+    winnerId: null,
+  };
+}
+
+function generateRoundRobinMatches(teams) {
+  const ids = teams.map((t) => t.id);
+  const n = ids.length;
+  const list = [...ids];
+  if (n % 2 !== 0) list.push(null);
+
+  const rounds = list.length - 1;
+  const half = list.length / 2;
+  const matches = [];
+  let matchNum = 1;
+
+  for (let r = 0; r < rounds; r++) {
+    for (let i = 0; i < half; i++) {
+      const a = list[i];
+      const b = list[list.length - 1 - i];
+      if (a && b) {
+        matches.push(
+          createEmptyMatch(
+            `g${matchNum}`,
+            "group",
+            `Group Match ${matchNum}`,
+            a,
+            b,
+            matchNum === 1 ? "live" : "pending"
+          )
+        );
+        matchNum += 1;
+      }
+    }
+    const last = list.pop();
+    list.splice(1, 0, last);
+  }
+  return matches;
+}
+
+function createInitialTournamentState() {
+  const teams = createDefaultTeams();
+  const groupMatches = generateRoundRobinMatches(teams);
+  const knockouts = [
+    createEmptyMatch("sf1", "semifinal", "Semi-Final 1 (#1 vs #4)", null, null, "pending"),
+    createEmptyMatch("sf2", "semifinal", "Semi-Final 2 (#2 vs #3)", null, null, "pending"),
+    createEmptyMatch("final", "final", "Championship Final", null, null, "pending"),
+  ];
+
+  return {
+    title: "Badminton Doubles Open",
+    scorerPin: APP_CONFIG.defaultScorerPin || "1234",
+    teams,
+    matches: [...groupMatches, ...knockouts],
+    activeMatchId: groupMatches[0]?.id || "sf1",
+    updatedAt: Date.now(),
+  };
+}
+
+function createInitialPollsState() {
+  return {
+    potm: {},
+    pott: {},
+    updatedAt: Date.now(),
+  };
+}
+
+// ============================================================================
+// Badminton Scoring & Standings Rules
+// ============================================================================
+function getSetWinner(a, b) {
+  const max = Math.max(a, b);
+  const diff = Math.abs(a - b);
+  if (max >= 30) return a > b ? "A" : "B";
+  if (max >= 21 && diff >= 2) return a > b ? "A" : "B";
+  return null;
+}
+
+function getMatchSetWins(sets) {
+  let aWins = 0;
+  let bWins = 0;
+  for (const s of sets) {
+    const w = getSetWinner(s.a, s.b);
+    if (w === "A") aWins += 1;
+    if (w === "B") bWins += 1;
+  }
+  return { aWins, bWins };
+}
+
+function computeStandings(teams, matches) {
+  const map = new Map();
+  for (const team of teams) {
+    map.set(team.id, {
+      team,
+      played: 0,
+      won: 0,
+      lost: 0,
+      pf: 0,
+      pa: 0,
+      pd: 0,
+      pts: 0,
+      remaining: 0,
+      status: "",
+    });
+  }
+
+  const groupMatches = matches.filter((m) => m.stage === "group");
+  let completedCount = 0;
+
+  for (const m of groupMatches) {
+    const rowA = map.get(m.teamAId);
+    const rowB = map.get(m.teamBId);
+    if (!rowA || !rowB) continue;
+
+    if (m.status === "completed" && m.winnerId) {
+      completedCount += 1;
+      rowA.played += 1;
+      rowB.played += 1;
+
+      if (m.winnerId === m.teamAId) {
+        rowA.won += 1;
+        rowA.pts += 2;
+        rowB.lost += 1;
+      } else {
+        rowB.won += 1;
+        rowB.pts += 2;
+        rowA.lost += 1;
+      }
+
+      for (const s of m.sets) {
+        if (s.a > 0 || s.b > 0) {
+          rowA.pf += s.a;
+          rowA.pa += s.b;
+          rowB.pf += s.b;
+          rowB.pa += s.a;
+        }
+      }
+    } else {
+      rowA.remaining += 1;
+      rowB.remaining += 1;
+    }
+  }
+
+  const rows = Array.from(map.values()).map((r) => ({
+    ...r,
+    pd: r.pf - r.pa,
+  }));
+
+  rows.sort((x, y) => {
+    if (y.pts !== x.pts) return y.pts - x.pts;
+    if (y.pd !== x.pd) return y.pd - x.pd;
+    if (y.pf !== x.pf) return y.pf - x.pf;
+    return x.team.name.localeCompare(y.team.name);
+  });
+
+  const qualifySlots = Math.min(4, rows.length);
+  const totalRemaining = groupMatches.length - completedCount;
+
+  if (totalRemaining === 0 && groupMatches.length > 0) {
+    rows.forEach((row, idx) => {
+      row.status = idx < qualifySlots ? "Q" : "E";
+    });
+  } else {
+    rows.forEach((row) => {
+      const minPts = row.pts;
+      const maxPts = row.pts + row.remaining * 2;
+      const strictlyAhead = rows.filter(
+        (other) => other.team.id !== row.team.id && other.pts > maxPts
+      ).length;
+      const canCatchOrBeat = rows.filter(
+        (other) =>
+          other.team.id !== row.team.id && other.pts + other.remaining * 2 >= minPts
+      ).length;
+
+      if (strictlyAhead >= qualifySlots) {
+        row.status = "E";
+      } else if (canCatchOrBeat < qualifySlots) {
+        row.status = "Q";
+      } else {
+        row.status = "";
+      }
+    });
+  }
+
+  return {
+    rows,
+    completedCount,
+    totalGroupMatches: groupMatches.length,
+  };
+}
+
+// ============================================================================
+// Persistence & Real-Time Sync Layer (Firestore v10+ or Local Demo Fallback)
+// ============================================================================
+const appState = {
+  tournament: createInitialTournamentState(),
+  polls: createInitialPollsState(),
+  isScorer: sessionStorage.getItem(STORAGE_SCORER_SESSION_KEY) === "1",
+  useCloud: false,
+  db: null,
+  fixtureFilter: "all",
+  activeTab: "live",
+};
+
+const LOCAL_TOURNAMENT_KEY = `badminton_live_tournament_${TOURNAMENT_ID}`;
+const LOCAL_POLLS_KEY = `badminton_live_polls_${TOURNAMENT_ID}`;
+const broadcast =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(`badminton-live-${TOURNAMENT_ID}`)
+    : null;
+
+function setSyncBadge(mode, label) {
+  const badge = document.getElementById("sync-badge");
+  const text = document.getElementById("sync-label");
+  badge.classList.remove("sync-live", "sync-demo", "sync-error");
+  badge.classList.add(mode);
+  text.textContent = label;
+}
+
+function getLocalVotesMap(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalVotesMap(key, map) {
+  localStorage.setItem(key, JSON.stringify(map));
+}
+
+async function persistTournament(nextTournament) {
+  nextTournament.updatedAt = Date.now();
+  appState.tournament = nextTournament;
+  renderAll();
+
+  if (appState.useCloud && appState.db) {
+    try {
+      const ref = doc(appState.db, "tournaments", TOURNAMENT_ID);
+      await setDoc(ref, nextTournament);
+    } catch (err) {
+      console.error("Firestore write error:", err);
+      showToast("Sync error: check Firestore rules or connection.");
+    }
+  } else {
+    localStorage.setItem(LOCAL_TOURNAMENT_KEY, JSON.stringify(nextTournament));
+    broadcast?.postMessage({ type: "tournament", payload: nextTournament });
+  }
+}
+
+async function castVote({ pollType, matchId, playerId }) {
+  const localKey =
+    pollType === "potm" ? STORAGE_VOTED_POTM_KEY : STORAGE_VOTED_POTT_KEY;
+  const localMap = getLocalVotesMap(localKey);
+  const localSlot = pollType === "potm" ? matchId : "global";
+
+  if (localMap[localSlot]) {
+    showToast("You have already voted on this device.");
+    return;
+  }
+
+  if (appState.useCloud && appState.db) {
+    const voteDocId =
+      pollType === "potm"
+        ? `potm_${matchId}_${DEVICE_ID}`
+        : `pott_${DEVICE_ID}`;
+    const voteRef = doc(appState.db, "tournaments", TOURNAMENT_ID, "votes", voteDocId);
+    const pollsRef = doc(appState.db, "tournaments", TOURNAMENT_ID, "meta", "polls");
+
+    try {
+      await runTransaction(appState.db, async (tx) => {
+        const existingVote = await tx.get(voteRef);
+        if (existingVote.exists()) {
+          throw new Error("ALREADY_VOTED");
+        }
+        const pollsSnap = await tx.get(pollsRef);
+        const data = pollsSnap.exists()
+          ? pollsSnap.data()
+          : createInitialPollsState();
+
+        if (pollType === "potm") {
+          data.potm = data.potm || {};
+          data.potm[matchId] = data.potm[matchId] || {};
+          data.potm[matchId][playerId] = (data.potm[matchId][playerId] || 0) + 1;
+        } else {
+          data.pott = data.pott || {};
+          data.pott[playerId] = (data.pott[playerId] || 0) + 1;
+        }
+        data.updatedAt = Date.now();
+
+        tx.set(voteRef, {
+          pollType,
+          matchId: matchId || null,
+          playerId,
+          deviceId: DEVICE_ID,
+          createdAt: Date.now(),
+        });
+        tx.set(pollsRef, data);
+      });
+
+      localMap[localSlot] = playerId;
+      saveLocalVotesMap(localKey, localMap);
+      showToast("Vote recorded!");
+      renderPolls();
+    } catch (err) {
+      if (err?.message === "ALREADY_VOTED") {
+        localMap[localSlot] = true;
+        saveLocalVotesMap(localKey, localMap);
+        showToast("This device has already voted.");
+        renderPolls();
+      } else {
+        console.error("Vote error:", err);
+        showToast("Could not record vote. Check Firestore rules.");
+      }
+    }
+    return;
+  }
+
+  // Local Demo Mode
+  const nextPolls = deepClone(appState.polls);
+  if (pollType === "potm") {
+    nextPolls.potm[matchId] = nextPolls.potm[matchId] || {};
+    nextPolls.potm[matchId][playerId] = (nextPolls.potm[matchId][playerId] || 0) + 1;
+  } else {
+    nextPolls.pott[playerId] = (nextPolls.pott[playerId] || 0) + 1;
+  }
+  nextPolls.updatedAt = Date.now();
+  appState.polls = nextPolls;
+  localStorage.setItem(LOCAL_POLLS_KEY, JSON.stringify(nextPolls));
+  broadcast?.postMessage({ type: "polls", payload: nextPolls });
+
+  localMap[localSlot] = playerId;
+  saveLocalVotesMap(localKey, localMap);
+  showToast("Vote recorded!");
+  renderPolls();
+}
+
+async function initSync() {
+  if (isFirebaseConfigured()) {
+    try {
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      appState.db = db;
+      appState.useCloud = true;
+      setSyncBadge("sync-live", "Firestore Connecting...");
+
+      const tRef = doc(db, "tournaments", TOURNAMENT_ID);
+      const pRef = doc(db, "tournaments", TOURNAMENT_ID, "meta", "polls");
+
+      const tSnap = await getDoc(tRef);
+      if (!tSnap.exists()) {
+        await setDoc(tRef, createInitialTournamentState());
+      }
+      const pSnap = await getDoc(pRef);
+      if (!pSnap.exists()) {
+        await setDoc(pRef, createInitialPollsState());
+      }
+
+      onSnapshot(
+        tRef,
+        (snap) => {
+          if (snap.exists()) {
+            appState.tournament = snap.data();
+            setSyncBadge("sync-live", "Live Cloud Sync");
+            renderAll();
+          }
+        },
+        (err) => {
+          console.error("Tournament snapshot error:", err);
+          setSyncBadge("sync-error", "Sync Error");
+        }
+      );
+
+      onSnapshot(
+        pRef,
+        (snap) => {
+          if (snap.exists()) {
+            appState.polls = snap.data();
+            renderPolls();
+          }
+        },
+        (err) => console.error("Polls snapshot error:", err)
+      );
+      return;
+    } catch (err) {
+      console.error("Firebase init failed, falling back to local mode:", err);
+      setSyncBadge("sync-error", "Firebase Error (Local Mode)");
+    }
+  }
+
+  // Local Demo Mode
+  appState.useCloud = false;
+  setSyncBadge("sync-demo", "Local Demo Mode");
+
+  try {
+    const savedT = localStorage.getItem(LOCAL_TOURNAMENT_KEY);
+    if (savedT) {
+      appState.tournament = JSON.parse(savedT);
+    } else {
+      localStorage.setItem(LOCAL_TOURNAMENT_KEY, JSON.stringify(appState.tournament));
+    }
+    const savedP = localStorage.getItem(LOCAL_POLLS_KEY);
+    if (savedP) {
+      appState.polls = JSON.parse(savedP);
+    } else {
+      localStorage.setItem(LOCAL_POLLS_KEY, JSON.stringify(appState.polls));
+    }
+  } catch {
+    // Keep defaults if localStorage fails
+  }
+
+  if (broadcast) {
+    broadcast.onmessage = (event) => {
+      if (event.data?.type === "tournament") {
+        appState.tournament = event.data.payload;
+        renderAll();
+      } else if (event.data?.type === "polls") {
+        appState.polls = event.data.payload;
+        renderPolls();
+      }
+    };
+  }
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === LOCAL_TOURNAMENT_KEY && e.newValue) {
+      appState.tournament = JSON.parse(e.newValue);
+      renderAll();
+    }
+    if (e.key === LOCAL_POLLS_KEY && e.newValue) {
+      appState.polls = JSON.parse(e.newValue);
+      renderPolls();
+    }
+  });
+
+  renderAll();
+}
+
+// ============================================================================
+// Helpers for Looking Up Teams & Active Match
+// ============================================================================
+function getTeamMap() {
+  const m = new Map();
+  for (const t of appState.tournament.teams) {
+    m.set(t.id, t);
+  }
+  return m;
+}
+
+function getActiveMatch() {
+  const { matches, activeMatchId } = appState.tournament;
+  return matches.find((m) => m.id === activeMatchId) || matches[0];
+}
+
+function formatTeamPlayers(team) {
+  if (!team) return "TBD";
+  return team.players.map((p) => p.name).join(" & ");
+}
+
+function formatStageLabel(stage) {
+  if (stage === "semifinal") return "Semi-Final";
+  if (stage === "final") return "Championship Final";
+  return "Round-Robin Group";
+}
+
+// ============================================================================
+// Rendering
+// ============================================================================
+function renderBannerAndMode() {
+  const banner = document.getElementById("mode-banner");
+  const modeBtn = document.getElementById("mode-toggle-btn");
+  const modeIcon = document.getElementById("mode-icon");
+  const modeLabel = document.getElementById("mode-label");
+
+  document.getElementById("tournament-title").textContent =
+    appState.tournament.title || "Badminton Doubles Open";
+
+  document.querySelectorAll(".scorer-only").forEach((el) => {
+    el.classList.toggle("hidden", !appState.isScorer);
+  });
+
+  if (appState.isScorer) {
+    modeBtn.classList.add("active-scorer");
+    modeIcon.textContent = "🔓";
+    modeLabel.textContent = "Exit Scorer";
+    banner.className = "banner banner-scorer";
+    banner.textContent =
+      "Scorer Mode Active — Score changes, server toggles, and seeding sync live to all viewers.";
+    banner.classList.remove("hidden");
+  } else {
+    modeBtn.classList.remove("active-scorer");
+    modeIcon.textContent = "🔒";
+    modeLabel.textContent = "Scorer Mode";
+    if (!appState.useCloud) {
+      banner.className = "banner";
+      banner.textContent =
+        "Demo Mode (Local Sync): Paste your Firebase keys in firebase-config.js to enable live cloud sync across devices.";
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+}
+
+function renderScoreboard() {
+  const match = getActiveMatch();
+  if (!match) return;
+  const teamMap = getTeamMap();
+  const teamA = teamMap.get(match.teamAId);
+  const teamB = teamMap.get(match.teamBId);
+
+  document.getElementById("match-stage-pill").textContent =
+    match.label || formatStageLabel(match.stage);
+
+  const statusPill = document.getElementById("match-status-pill");
+  statusPill.className = "status-pill";
+  if (match.status === "completed") {
+    statusPill.classList.add("status-completed");
+    statusPill.textContent = "FINAL";
+  } else if (match.status === "live") {
+    statusPill.classList.add("status-live");
+    statusPill.textContent = "LIVE";
+  } else {
+    statusPill.classList.add("status-pending");
+    statusPill.textContent = "UPCOMING";
+  }
+
+  // Set pills strip
+  const setPillsRow = document.getElementById("set-pills-row");
+  setPillsRow.innerHTML = match.sets
+    .map((s, idx) => {
+      const winner = getSetWinner(s.a, s.b);
+      const cls = [
+        "set-chip",
+        idx === match.activeSet ? "active" : "",
+        winner ? "won" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return `<span class="${cls}">S${idx + 1}: ${s.a}–${s.b}${
+        winner ? ` (${winner})` : ""
+      }</span>`;
+    })
+    .join("");
+
+  const { aWins, bWins } = getMatchSetWins(match.sets);
+  const currentSet = match.sets[match.activeSet] || { a: 0, b: 0 };
+
+  document.getElementById("team-a-name").textContent = teamA ? teamA.name : "TBD";
+  document.getElementById("team-a-players").textContent = formatTeamPlayers(teamA);
+  document.getElementById("team-a-sets").textContent = `Sets Won: ${aWins}`;
+  document.getElementById("team-a-score").textContent = currentSet.a;
+
+  document.getElementById("team-b-name").textContent = teamB ? teamB.name : "TBD";
+  document.getElementById("team-b-players").textContent = formatTeamPlayers(teamB);
+  document.getElementById("team-b-sets").textContent = `Sets Won: ${bWins}`;
+  document.getElementById("team-b-score").textContent = currentSet.b;
+
+  document.getElementById("active-set-label").textContent = `Set ${match.activeSet + 1}`;
+
+  const isTeamAServing = match.server !== "B";
+  document.getElementById("team-a-box").classList.toggle("serving", isTeamAServing && match.status !== "completed");
+  document.getElementById("team-b-box").classList.toggle("serving", !isTeamAServing && match.status !== "completed");
+  document.getElementById("server-a-badge").classList.toggle("hidden", !isTeamAServing || match.status === "completed");
+  document.getElementById("server-b-badge").classList.toggle("hidden", isTeamAServing || match.status === "completed");
+
+  // Auto set-win & match-win banner
+  const setWinner = getSetWinner(currentSet.a, currentSet.b);
+  const banner = document.getElementById("set-win-banner");
+  const canScore = Boolean(teamA && teamB);
+
+  document.querySelectorAll(".btn-score").forEach((btn) => {
+    btn.disabled = !canScore;
+  });
+
+  if (match.status === "completed" && match.winnerId) {
+    const winTeam = teamMap.get(match.winnerId);
+    banner.textContent = `🏆 Match Complete! ${winTeam ? winTeam.name : "Winner"} wins ${aWins}–${bWins} in sets.`;
+    banner.classList.remove("hidden");
+  } else if (setWinner) {
+    const setTeam = setWinner === "A" ? teamA : teamB;
+    banner.textContent = `✓ Set ${match.activeSet + 1} won by ${
+      setTeam ? setTeam.name : `Team ${setWinner}`
+    } (${currentSet.a}–${currentSet.b}). Switch to Set ${Math.min(3, match.activeSet + 2)} to continue.`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+
+  // Scorer toolbar state
+  document.querySelectorAll("#set-switcher .seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.set) === match.activeSet);
+  });
+
+  document
+    .getElementById("complete-match-btn")
+    .classList.toggle("hidden", match.status === "completed" || !canScore);
+  document
+    .getElementById("reopen-match-btn")
+    .classList.toggle("hidden", match.status !== "completed");
+
+  // Match selector dropdown
+  const selector = document.getElementById("match-selector");
+  selector.innerHTML = appState.tournament.matches
+    .map((m) => {
+      const a = teamMap.get(m.teamAId)?.name || "TBD";
+      const b = teamMap.get(m.teamBId)?.name || "TBD";
+      const tag = m.status === "completed" ? "✓" : m.status === "live" ? "●" : "○";
+      return `<option value="${escapeHtml(m.id)}" ${
+        m.id === match.id ? "selected" : ""
+      }>${tag} ${escapeHtml(m.label)}: ${escapeHtml(a)} vs ${escapeHtml(b)}</option>`;
+    })
+    .join("");
+}
+
+function renderStandings() {
+  const { rows, completedCount, totalGroupMatches } = computeStandings(
+    appState.tournament.teams,
+    appState.tournament.matches
+  );
+
+  document.getElementById(
+    "group-progress-badge"
+  ).textContent = `${completedCount} / ${totalGroupMatches} Played`;
+
+  const tbody = document.getElementById("standings-body");
+  tbody.innerHTML = rows
+    .map((row, idx) => {
+      const pdText = row.pd > 0 ? `+${row.pd}` : `${row.pd}`;
+      let markHtml = `<span class="status-mark mark-pending">—</span>`;
+      let rowCls = "";
+      if (row.status === "Q") {
+        markHtml = `<span class="status-mark mark-q" title="Qualified for Semi-Finals">Q</span>`;
+        rowCls = "row-qualified";
+      } else if (row.status === "E") {
+        markHtml = `<span class="status-mark mark-e" title="Eliminated">E</span>`;
+        rowCls = "row-eliminated";
+      }
+
+      return `
+        <tr class="${rowCls}">
+          <td>${idx + 1}</td>
+          <td class="col-team">
+            <span class="standings-team-name">${escapeHtml(row.team.name)}</span>
+            <span class="standings-team-players">${escapeHtml(
+              formatTeamPlayers(row.team)
+            )}</span>
+          </td>
+          <td>${row.played}</td>
+          <td>${row.won}</td>
+          <td>${row.lost}</td>
+          <td>${pdText}</td>
+          <td><strong>${row.pts}</strong></td>
+          <td>${markHtml}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function renderMatchCard(match, teamMap, activeMatchId) {
+  const teamA = teamMap.get(match.teamAId);
+  const teamB = teamMap.get(match.teamBId);
+  const aName = teamA ? teamA.name : "TBD";
+  const bName = teamB ? teamB.name : "TBD";
+
+  const playedSets = match.sets.filter((s, idx) => idx === 0 || s.a > 0 || s.b > 0);
+  const aScores = playedSets.map((s) => s.a).join("  ");
+  const bScores = playedSets.map((s) => s.b).join("  ");
+
+  const statusClass =
+    match.status === "completed"
+      ? "status-completed"
+      : match.status === "live"
+      ? "status-live"
+      : "status-pending";
+  const statusLabel =
+    match.status === "completed"
+      ? "FINAL"
+      : match.status === "live"
+      ? "LIVE"
+      : "UPCOMING";
+
+  return `
+    <div class="match-card ${match.id === activeMatchId ? "is-featured" : ""}" data-match-id="${escapeHtml(
+    match.id
+  )}">
+      <div class="match-card-top">
+        <span>${escapeHtml(match.label)}</span>
+        <span class="status-pill ${statusClass}">${statusLabel}</span>
+      </div>
+      <div class="match-card-row ${match.winnerId && match.winnerId === match.teamAId ? "winner" : ""}">
+        <span>${escapeHtml(aName)}</span>
+        <span class="match-card-scores">${escapeHtml(aScores)}</span>
+      </div>
+      <div class="match-card-row ${match.winnerId && match.winnerId === match.teamBId ? "winner" : ""}">
+        <span>${escapeHtml(bName)}</span>
+        <span class="match-card-scores">${escapeHtml(bScores)}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderMatchesAndBracket() {
+  const teamMap = getTeamMap();
+  const { matches, activeMatchId } = appState.tournament;
+
+  const knockouts = matches.filter((m) => m.stage !== "group");
+  document.getElementById("knockout-container").innerHTML = knockouts
+    .map((m) => renderMatchCard(m, teamMap, activeMatchId))
+    .join("");
+
+  let groupMatches = matches.filter((m) => m.stage === "group");
+  if (appState.fixtureFilter === "live") {
+    groupMatches = groupMatches.filter((m) => m.status !== "completed");
+  } else if (appState.fixtureFilter === "completed") {
+    groupMatches = groupMatches.filter((m) => m.status === "completed");
+  }
+
+  document.getElementById("group-matches-container").innerHTML =
+    groupMatches.length > 0
+      ? groupMatches.map((m) => renderMatchCard(m, teamMap, activeMatchId)).join("")
+      : `<p class="helper-text">No fixtures match this filter.</p>`;
+
+  document.querySelectorAll(".match-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      selectActiveMatch(card.dataset.matchId);
+    });
+  });
+}
+
+function renderPollOptions(containerId, options, counts, votedPlayerId, onVote) {
+  const container = document.getElementById(containerId);
+  if (!options.length) {
+    container.innerHTML = `<p class="helper-text">Teams must be assigned to this match before voting opens.</p>`;
+    return;
+  }
+
+  const totalVotes = options.reduce((acc, opt) => acc + (counts[opt.id] || 0), 0);
+
+  container.innerHTML = options
+    .map((opt) => {
+      const votes = counts[opt.id] || 0;
+      const pct = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0;
+      const isChosen = votedPlayerId === opt.id;
+      const hasVoted = Boolean(votedPlayerId);
+
+      return `
+        <div class="poll-option ${isChosen ? "voted" : ""}">
+          <div class="poll-top">
+            <div class="poll-player-info">
+              <span class="poll-player-name">${escapeHtml(opt.name)}</span>
+              <span class="poll-player-team">${escapeHtml(opt.teamName)}</span>
+            </div>
+            <div class="poll-right">
+              <span class="poll-stats">${votes} (${pct}%)</span>
+              <button type="button" class="btn btn-sm ${
+                isChosen ? "btn-primary" : "btn-outline"
+              }" data-vote-player="${escapeHtml(opt.id)}" ${hasVoted ? "disabled" : ""}>
+                ${isChosen ? "✓ Voted" : hasVoted ? "Locked" : "Vote"}
+              </button>
+            </div>
+          </div>
+          <div class="poll-bar-bg">
+            <div class="poll-bar-fill" style="width: ${pct}%"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  container.querySelectorAll("[data-vote-player]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      onVote(btn.dataset.votePlayer);
+    });
+  });
+}
+
+function renderPolls() {
+  const match = getActiveMatch();
+  const teamMap = getTeamMap();
+  const teamA = match ? teamMap.get(match.teamAId) : null;
+  const teamB = match ? teamMap.get(match.teamBId) : null;
+
+  const potmLabel = match
+    ? `${match.label}: ${teamA?.name || "TBD"} vs ${teamB?.name || "TBD"}`
+    : "Current Match";
+  document.getElementById("potm-match-label").textContent = potmLabel;
+  document.getElementById("potm-tab-match-label").textContent = match?.label || "Live Match";
+
+  const potmPlayers = [];
+  if (teamA) {
+    teamA.players.forEach((p) =>
+      potmPlayers.push({ id: p.id, name: p.name, teamName: teamA.name })
+    );
+  }
+  if (teamB) {
+    teamB.players.forEach((p) =>
+      potmPlayers.push({ id: p.id, name: p.name, teamName: teamB.name })
+    );
+  }
+
+  const potmVotes = (match && appState.polls.potm?.[match.id]) || {};
+  const potmVotedMap = getLocalVotesMap(STORAGE_VOTED_POTM_KEY);
+  const votedPotmPlayer = match ? potmVotedMap[match.id] || null : null;
+
+  const handlePotmVote = (playerId) =>
+    castVote({ pollType: "potm", matchId: match.id, playerId });
+
+  renderPollOptions(
+    "potm-live-container",
+    potmPlayers,
+    potmVotes,
+    votedPotmPlayer,
+    handlePotmVote
+  );
+  renderPollOptions(
+    "potm-tab-container",
+    potmPlayers,
+    potmVotes,
+    votedPotmPlayer,
+    handlePotmVote
+  );
+
+  // Player of the Tournament Leaderboard
+  const pottCounts = appState.polls.pott || {};
+  const allPlayers = [];
+  for (const team of appState.tournament.teams) {
+    for (const p of team.players) {
+      allPlayers.push({ id: p.id, name: p.name, teamName: team.name });
+    }
+  }
+  allPlayers.sort((a, b) => (pottCounts[b.id] || 0) - (pottCounts[a.id] || 0));
+
+  const totalPott = allPlayers.reduce((sum, p) => sum + (pottCounts[p.id] || 0), 0);
+  document.getElementById("pott-total-votes").textContent = `${totalPott} Vote${
+    totalPott === 1 ? "" : "s"
+  }`;
+
+  const pottVotedMap = getLocalVotesMap(STORAGE_VOTED_POTT_KEY);
+  const votedPottPlayer = pottVotedMap.global || null;
+
+  renderPollOptions(
+    "pott-container",
+    allPlayers,
+    pottCounts,
+    votedPottPlayer,
+    (playerId) => castVote({ pollType: "pott", matchId: null, playerId })
+  );
+}
+
+function renderAll() {
+  renderBannerAndMode();
+  renderScoreboard();
+  renderStandings();
+  renderMatchesAndBracket();
+  renderPolls();
+}
+
+// ============================================================================
+// Scorer & Navigation Actions
+// ============================================================================
+async function selectActiveMatch(matchId) {
+  const next = deepClone(appState.tournament);
+  const target = next.matches.find((m) => m.id === matchId);
+  if (!target) return;
+
+  if (appState.isScorer) {
+    next.activeMatchId = matchId;
+    if (target.status === "pending" && target.teamAId && target.teamBId) {
+      target.status = "live";
+    }
+    await persistTournament(next);
+  } else {
+    // Audience can inspect any match locally without mutating cloud state
+    appState.tournament.activeMatchId = matchId;
+    renderAll();
+  }
+  switchTab("live");
+}
+
+function autoSeedFinalIfReady(tournament) {
+  const sf1 = tournament.matches.find((m) => m.id === "sf1");
+  const sf2 = tournament.matches.find((m) => m.id === "sf2");
+  const fin = tournament.matches.find((m) => m.id === "final");
+  if (!sf1 || !sf2 || !fin) return false;
+
+  if (sf1.winnerId && sf2.winnerId) {
+    const pristine =
+      fin.status === "pending" &&
+      fin.sets.every((s) => s.a === 0 && s.b === 0);
+    if (pristine || (!fin.teamAId && !fin.teamBId)) {
+      fin.teamAId = sf1.winnerId;
+      fin.teamBId = sf2.winnerId;
+      return true;
+    }
+  }
+  return false;
+}
+
+async function adjustScore(teamSide, delta) {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match || !match.teamAId || !match.teamBId) return;
+
+  const setObj = match.sets[match.activeSet];
+  const key = teamSide === "A" ? "a" : "b";
+  const updated = Math.max(0, Math.min(30, setObj[key] + delta));
+  if (updated === setObj[key]) return;
+
+  setObj[key] = updated;
+  if (delta > 0) {
+    match.server = teamSide;
+  }
+
+  const { aWins, bWins } = getMatchSetWins(match.sets);
+  if (aWins >= 2 || bWins >= 2) {
+    match.status = "completed";
+    match.winnerId = aWins >= 2 ? match.teamAId : match.teamBId;
+    autoSeedFinalIfReady(next);
+    const teamMap = new Map(next.teams.map((t) => [t.id, t]));
+    showToast(`Match complete! Winner: ${teamMap.get(match.winnerId)?.name || ""}`);
+  } else {
+    if (match.status === "completed") {
+      match.status = "live";
+      match.winnerId = null;
+    } else if (match.status === "pending") {
+      match.status = "live";
+    }
+  }
+
+  await persistTournament(next);
+}
+
+async function toggleServer() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match) return;
+  match.server = match.server === "A" ? "B" : "A";
+  await persistTournament(next);
+}
+
+async function switchSet(setIndex) {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match) return;
+  match.activeSet = setIndex;
+  await persistTournament(next);
+}
+
+async function completeMatchManually() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match || !match.teamAId || !match.teamBId) return;
+
+  const { aWins, bWins } = getMatchSetWins(match.sets);
+  if (aWins === bWins) {
+    // Fallback to total points across sets if tie in sets
+    const totalA = match.sets.reduce((acc, s) => acc + s.a, 0);
+    const totalB = match.sets.reduce((acc, s) => acc + s.b, 0);
+    if (totalA === totalB) {
+      showToast("Scores are tied — score a decisive point before completing.");
+      return;
+    }
+    match.winnerId = totalA > totalB ? match.teamAId : match.teamBId;
+  } else {
+    match.winnerId = aWins > bWins ? match.teamAId : match.teamBId;
+  }
+
+  match.status = "completed";
+  autoSeedFinalIfReady(next);
+  await persistTournament(next);
+  showToast("Match completed and standings updated!");
+}
+
+async function reopenMatch() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const match = next.matches.find((m) => m.id === next.activeMatchId);
+  if (!match) return;
+  match.status = "live";
+  match.winnerId = null;
+  await persistTournament(next);
+  showToast("Match reopened.");
+}
+
+async function seedSemiFinals() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const { rows } = computeStandings(next.teams, next.matches);
+  if (rows.length < 4) {
+    showToast("At least 4 teams are required for Semi-Finals.");
+    return;
+  }
+
+  const sf1 = next.matches.find((m) => m.id === "sf1");
+  const sf2 = next.matches.find((m) => m.id === "sf2");
+  if (!sf1 || !sf2) return;
+
+  sf1.teamAId = rows[0].team.id;
+  sf1.teamBId = rows[3].team.id;
+  sf1.sets = [{ a: 0, b: 0 }, { a: 0, b: 0 }, { a: 0, b: 0 }];
+  sf1.activeSet = 0;
+  sf1.server = "A";
+  sf1.status = "live";
+  sf1.winnerId = null;
+
+  sf2.teamAId = rows[1].team.id;
+  sf2.teamBId = rows[2].team.id;
+  sf2.sets = [{ a: 0, b: 0 }, { a: 0, b: 0 }, { a: 0, b: 0 }];
+  sf2.activeSet = 0;
+  sf2.server = "A";
+  sf2.status = "pending";
+  sf2.winnerId = null;
+
+  next.activeMatchId = "sf1";
+  await persistTournament(next);
+  showToast(
+    `Semi-Finals seeded: ${rows[0].team.name} vs ${rows[3].team.name} & ${rows[1].team.name} vs ${rows[2].team.name}`
+  );
+  switchTab("matches");
+}
+
+async function seedFinalFromSemis() {
+  if (!appState.isScorer) return;
+  const next = deepClone(appState.tournament);
+  const sf1 = next.matches.find((m) => m.id === "sf1");
+  const sf2 = next.matches.find((m) => m.id === "sf2");
+  const fin = next.matches.find((m) => m.id === "final");
+
+  if (!sf1?.winnerId || !sf2?.winnerId) {
+    showToast("Complete both Semi-Final matches first to seed the Final.");
+    return;
+  }
+
+  fin.teamAId = sf1.winnerId;
+  fin.teamBId = sf2.winnerId;
+  fin.sets = [{ a: 0, b: 0 }, { a: 0, b: 0 }, { a: 0, b: 0 }];
+  fin.activeSet = 0;
+  fin.server = "A";
+  fin.status = "live";
+  fin.winnerId = null;
+  next.activeMatchId = "final";
+
+  await persistTournament(next);
+  showToast("Championship Final seeded!");
+  switchTab("live");
+}
+
+function openTeamsEditor() {
+  document.getElementById("edit-tournament-name").value =
+    appState.tournament.title || "";
+  const container = document.getElementById("teams-editor-list");
+  container.innerHTML = appState.tournament.teams
+    .map(
+      (team, i) => `
+      <div class="team-edit-row" data-team-id="${escapeHtml(team.id)}">
+        <div class="field-group">
+          <label>Pair ${i + 1} Name</label>
+          <input class="input edit-team-name" type="text" value="${escapeHtml(
+            team.name
+          )}" maxlength="32" required />
+        </div>
+        <div class="field-group">
+          <label>Player 1</label>
+          <input class="input edit-p1-name" type="text" value="${escapeHtml(
+            team.players[0]?.name || ""
+          )}" maxlength="32" required />
+        </div>
+        <div class="field-group">
+          <label>Player 2</label>
+          <input class="input edit-p2-name" type="text" value="${escapeHtml(
+            team.players[1]?.name || ""
+          )}" maxlength="32" required />
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  document.getElementById("teams-modal").classList.remove("hidden");
+}
+
+async function saveTeamsEditor(event) {
+  event.preventDefault();
+  const next = deepClone(appState.tournament);
+  next.title =
+    document.getElementById("edit-tournament-name").value.trim() ||
+    "Badminton Doubles Open";
+
+  const rows = document.querySelectorAll(".team-edit-row");
+  rows.forEach((row) => {
+    const team = next.teams.find((t) => t.id === row.dataset.teamId);
+    if (!team) return;
+    team.name = row.querySelector(".edit-team-name").value.trim() || team.name;
+    team.players[0].name =
+      row.querySelector(".edit-p1-name").value.trim() || team.players[0].name;
+    team.players[1].name =
+      row.querySelector(".edit-p2-name").value.trim() || team.players[1].name;
+  });
+
+  await persistTournament(next);
+  document.getElementById("teams-modal").classList.add("hidden");
+  showToast("Teams and players updated!");
+}
+
+async function resetTournament() {
+  if (!appState.isScorer) return;
+  const fresh = createInitialTournamentState();
+  fresh.scorerPin = appState.tournament.scorerPin || APP_CONFIG.defaultScorerPin;
+  fresh.title = appState.tournament.title || fresh.title;
+  // Preserve current custom team/player names
+  fresh.teams = deepClone(appState.tournament.teams);
+  const groupMatches = generateRoundRobinMatches(fresh.teams);
+  const knockouts = [
+    createEmptyMatch("sf1", "semifinal", "Semi-Final 1 (#1 vs #4)", null, null, "pending"),
+    createEmptyMatch("sf2", "semifinal", "Semi-Final 2 (#2 vs #3)", null, null, "pending"),
+    createEmptyMatch("final", "final", "Championship Final", null, null, "pending"),
+  ];
+  fresh.matches = [...groupMatches, ...knockouts];
+  fresh.activeMatchId = groupMatches[0].id;
+
+  const freshPolls = createInitialPollsState();
+  appState.polls = freshPolls;
+
+  if (appState.useCloud && appState.db) {
+    const pRef = doc(appState.db, "tournaments", TOURNAMENT_ID, "meta", "polls");
+    await setDoc(pRef, freshPolls);
+  } else {
+    localStorage.setItem(LOCAL_POLLS_KEY, JSON.stringify(freshPolls));
+    broadcast?.postMessage({ type: "polls", payload: freshPolls });
+  }
+
+  localStorage.removeItem(STORAGE_VOTED_POTM_KEY);
+  localStorage.removeItem(STORAGE_VOTED_POTT_KEY);
+
+  await persistTournament(fresh);
+  document.getElementById("settings-modal").classList.add("hidden");
+  showToast("Tournament scores & polls reset.");
+}
+
+// ============================================================================
+// UI Event Wiring
+// ============================================================================
+function switchTab(tabName) {
+  appState.activeTab = tabName;
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+  });
+}
+
+function wireEvents() {
+  // Navigation tabs
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Fixture filters
+  document.querySelectorAll("#fixture-filter .filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      appState.fixtureFilter = btn.dataset.filter;
+      document.querySelectorAll("#fixture-filter .filter-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      renderMatchesAndBracket();
+    });
+  });
+
+  // Share button
+  document.getElementById("share-btn").addEventListener("click", async () => {
+    const shareUrl = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: appState.tournament.title || "Badminton Doubles Live",
+          text: "Follow live scores, standings, and fan polls!",
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("Live link copied to clipboard!");
+    } catch {
+      showToast("Copy link from your browser address bar.");
+    }
+  });
+
+  // Mode toggle (Audience <-> Scorer)
+  document.getElementById("mode-toggle-btn").addEventListener("click", () => {
+    if (appState.isScorer) {
+      appState.isScorer = false;
+      sessionStorage.removeItem(STORAGE_SCORER_SESSION_KEY);
+      renderAll();
+      showToast("Switched to Audience Mode (Read-Only).");
+    } else {
+      document.getElementById("pin-input").value = "";
+      document.getElementById("pin-error").classList.add("hidden");
+      document.getElementById("pin-modal").classList.remove("hidden");
+      setTimeout(() => document.getElementById("pin-input").focus(), 40);
+    }
+  });
+
+  // PIN form
+  document.getElementById("pin-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const entered = document.getElementById("pin-input").value.trim();
+    const expected = String(
+      appState.tournament.scorerPin || APP_CONFIG.defaultScorerPin || "1234"
+    );
+    if (entered === expected) {
+      appState.isScorer = true;
+      sessionStorage.setItem(STORAGE_SCORER_SESSION_KEY, "1");
+      document.getElementById("pin-modal").classList.add("hidden");
+      renderAll();
+      showToast("Scorer Mode unlocked!");
+    } else {
+      document.getElementById("pin-error").classList.remove("hidden");
+    }
+  });
+
+  // Score buttons
+  document.querySelectorAll(".btn-score").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      adjustScore(btn.dataset.team, Number(btn.dataset.delta));
+    });
+  });
+
+  // Set switcher
+  document.querySelectorAll("#set-switcher .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchSet(Number(btn.dataset.set)));
+  });
+
+  // Server toggle & match completion
+  document.getElementById("toggle-server-btn").addEventListener("click", toggleServer);
+  document
+    .getElementById("complete-match-btn")
+    .addEventListener("click", completeMatchManually);
+  document.getElementById("reopen-match-btn").addEventListener("click", reopenMatch);
+
+  // Match selector
+  document.getElementById("match-selector").addEventListener("change", (e) => {
+    selectActiveMatch(e.target.value);
+  });
+
+  // Seeding
+  document.getElementById("seed-sf-btn").addEventListener("click", seedSemiFinals);
+  document
+    .getElementById("bracket-seed-sf-btn")
+    .addEventListener("click", seedSemiFinals);
+  document
+    .getElementById("seed-final-btn")
+    .addEventListener("click", seedFinalFromSemis);
+
+  // Modals
+  document.getElementById("edit-teams-btn").addEventListener("click", openTeamsEditor);
+  document.getElementById("teams-form").addEventListener("submit", saveTeamsEditor);
+
+  document.getElementById("settings-btn").addEventListener("click", () => {
+    document.getElementById("new-pin-input").value = "";
+    document.getElementById("settings-modal").classList.remove("hidden");
+  });
+
+  document
+    .getElementById("pin-change-form")
+    .addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const newPin = document.getElementById("new-pin-input").value.trim();
+      if (newPin.length < 4) {
+        showToast("PIN must be at least 4 characters.");
+        return;
+      }
+      const next = deepClone(appState.tournament);
+      next.scorerPin = newPin;
+      await persistTournament(next);
+      document.getElementById("settings-modal").classList.add("hidden");
+      showToast("Scorer PIN updated!");
+    });
+
+  document
+    .getElementById("reset-tournament-btn")
+    .addEventListener("click", resetTournament);
+
+  // Close modal buttons & backdrop click
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById(btn.dataset.closeModal).classList.add("hidden");
+    });
+  });
+
+  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) backdrop.classList.add("hidden");
+    });
+  });
+}
+
+// ============================================================================
+// Bootstrap
+// ============================================================================
+wireEvents();
+initSync();

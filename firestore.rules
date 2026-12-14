@@ -1,0 +1,219 @@
+rules_version = '2';
+
+// ============================================================================
+// Badminton Doubles Live Tournament — Cloud Firestore Security Rules
+// ============================================================================
+//
+// PROTOTYPE SECURITY RULES — REVIEW & TEST BEFORE BROAD PRODUCTION DEPLOYMENT.
+//
+// Architectural Context & Security Trade-Offs:
+// --------------------------------------------
+// This application is a zero-backend static site hosted on GitHub Pages
+// without Firebase Authentication (`request.auth` is always `null`):
+//   - Audience Mode: public read-only scoreboard + public device-ID voting.
+//   - Scorer Mode: gated by a client-side PIN (`scorerPin`) stored on the
+//     tournament document and checked in browser JS (`app.js`).
+//
+// Known Trade-Offs (inherent to no-auth, zero-backend architecture):
+//   1. Because Firebase Auth is not used, Firestore rules cannot
+//      cryptographically distinguish an authorized Scorer from an unauthenticated
+//      client calling the Firestore REST/Web SDK directly.
+//   2. Because `app.js` reads `tournaments/{tournamentId}` in Audience Mode to
+//      render the scoreboard and verify the PIN locally, `scorerPin` is visible
+//      to anyone inspecting the fetched document.
+//   3. One-vote-per-device (`deviceId` in `localStorage`) prevents casual
+//      duplicate voting via immutable receipt docs, but a determined user can
+//      clear browser storage or craft a new `deviceId`.
+//
+// Mitigations Applied Here:
+//   - Strict default-deny root rule (`allow read, write: if false;`).
+//   - Strict `tournamentId` URL/path character and length validation.
+//   - Mandatory Validator Function Pattern applied to BOTH `create` and `update`.
+//   - Exact field whitelisting (`hasAll` + `hasOnly`) to block schema pollution.
+//   - Strict CEL type checks and string/list/map size bounds to mitigate 1MB
+//     payload DoS and data corruption.
+//   - `delete: if false` on all documents; `update: if false` on vote receipts.
+//   - `allow list: if false` on `meta` and `votes` to prevent enumerating
+//     visitor `deviceId` values.
+//   - Parent tournament existence check on subcollection writes to prevent
+//     orphaned subcollection documents.
+//
+// ============================================================================
+// Assumed Data Model
+// ============================================================================
+//
+// 1. Collection: tournaments
+//    Document ID: {tournamentId} matching ^[a-zA-Z0-9_-]{3,48}$
+//    Fields (all required, no extra fields allowed):
+//      - title: string (1..80 chars)
+//      - scorerPin: string (4..20 chars)
+//      - teams: list (max 16 items)
+//      - matches: list (max 64 items)
+//      - activeMatchId: string (1..40 chars)
+//      - updatedAt: number (> 0, epoch ms from Date.now())
+//
+// 2. Subcollection: tournaments/{tournamentId}/meta
+//    Document ID: 'polls' only
+//    Fields (all required, no extra fields allowed):
+//      - potm: map (max 64 entries, keyed by matchId)
+//      - pott: map (max 64 entries, keyed by playerId)
+//      - updatedAt: number (> 0, epoch ms from Date.now())
+//
+// 3. Subcollection: tournaments/{tournamentId}/votes
+//    Document ID:
+//      - 'potm_' + matchId + '_' + deviceId  (when pollType == 'potm')
+//      - 'pott_' + deviceId                  (when pollType == 'pott')
+//    Fields (all required, no extra fields allowed; immutable once created):
+//      - pollType: string ('potm' | 'pott')
+//      - matchId: string (1..40 chars if 'potm') | null (if 'pott')
+//      - playerId: string (1..40 chars)
+//      - deviceId: string (6..80 chars)
+//      - createdAt: number (> 0, epoch ms from Date.now())
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Helper Functions
+    // ========================================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasExactFields(data, fields) {
+      return hasRequiredFields(data, fields) && hasOnlyAllowedFields(data, fields);
+    }
+
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    function isPositiveNumber(value) {
+      return value is number && value > 0;
+    }
+
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    function isValidMap(value, maxSize) {
+      return value is map && value.size() <= maxSize;
+    }
+
+    function isValidTournamentId(tournamentId) {
+      return tournamentId is string &&
+        tournamentId.matches('^[a-zA-Z0-9_-]{3,48}$');
+    }
+
+    function tournamentExists(tournamentId) {
+      return exists(/databases/$(database)/documents/tournaments/$(tournamentId));
+    }
+
+    // ========================================================================
+    // Domain Validators (Called on BOTH create and update)
+    // ========================================================================
+
+    function isValidTournament(data) {
+      return hasExactFields(data, [
+          'title',
+          'scorerPin',
+          'teams',
+          'matches',
+          'activeMatchId',
+          'updatedAt'
+        ]) &&
+        validStringLength(data.title, 1, 80) &&
+        validStringLength(data.scorerPin, 4, 20) &&
+        isValidList(data.teams, 16) &&
+        isValidList(data.matches, 64) &&
+        validStringLength(data.activeMatchId, 1, 40) &&
+        isPositiveNumber(data.updatedAt);
+    }
+
+    function isValidPolls(data) {
+      return hasExactFields(data, ['potm', 'pott', 'updatedAt']) &&
+        isValidMap(data.potm, 64) &&
+        isValidMap(data.pott, 64) &&
+        isPositiveNumber(data.updatedAt);
+    }
+
+    function isValidVote(data, voteId) {
+      return hasExactFields(data, [
+          'pollType',
+          'matchId',
+          'playerId',
+          'deviceId',
+          'createdAt'
+        ]) &&
+        data.pollType in ['potm', 'pott'] &&
+        validStringLength(data.playerId, 1, 40) &&
+        validStringLength(data.deviceId, 6, 80) &&
+        isPositiveNumber(data.createdAt) &&
+        (
+          (
+            data.pollType == 'potm' &&
+            validStringLength(data.matchId, 1, 40) &&
+            voteId == 'potm_' + data.matchId + '_' + data.deviceId
+          ) ||
+          (
+            data.pollType == 'pott' &&
+            data.matchId == null &&
+            voteId == 'pott_' + data.deviceId
+          )
+        );
+    }
+
+    // ========================================================================
+    // Collection Rules
+    // ========================================================================
+
+    // Public tournament state (scoreboard, teams, matches, activeMatchId).
+    // Audience Mode reads in real time; Scorer Mode updates via setDoc().
+    match /tournaments/{tournamentId} {
+      allow read: if true;
+      allow create, update: if isValidTournamentId(tournamentId) &&
+        isValidTournament(request.resource.data);
+      allow delete: if false;
+
+      // Poll tally aggregate document (`meta/polls`).
+      // Only `get` on `docId == 'polls'` is allowed; listing `meta` is denied.
+      match /meta/{docId} {
+        allow get: if docId == 'polls';
+        allow list: if false;
+        allow create, update: if docId == 'polls' &&
+          isValidTournamentId(tournamentId) &&
+          tournamentExists(tournamentId) &&
+          isValidPolls(request.resource.data);
+        allow delete: if false;
+      }
+
+      // Immutable one-vote-per-device receipts.
+      // `get` is enabled for transactional existence checks (`tx.get(voteRef)`),
+      // while `list` is denied so visitor device IDs cannot be enumerated.
+      match /votes/{voteId} {
+        allow get: if true;
+        allow list: if false;
+        allow create: if isValidTournamentId(tournamentId) &&
+          tournamentExists(tournamentId) &&
+          isValidVote(request.resource.data, voteId);
+        allow update, delete: if false;
+      }
+    }
+
+    // ========================================================================
+    // Default Deny Catch-All
+    // ========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

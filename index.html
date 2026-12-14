@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1320" />
+  <title>Badminton Doubles Live — Tournament Scoreboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🏸</div>
+        <div class="brand-text">
+          <h1 id="tournament-title">Badminton Doubles Open</h1>
+          <div class="sync-row">
+            <span id="sync-badge" class="sync-badge sync-demo">
+              <span class="pulse-dot"></span>
+              <span id="sync-label">Connecting...</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="share-btn" class="btn btn-ghost btn-sm" type="button" title="Share live tournament link">
+          <span aria-hidden="true">🔗</span>
+          <span>Share</span>
+        </button>
+        <button id="mode-toggle-btn" class="btn btn-outline btn-sm" type="button">
+          <span id="mode-icon" aria-hidden="true">🔒</span>
+          <span id="mode-label">Scorer Mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode / Config Notice Banner -->
+    <div id="mode-banner" class="banner hidden" role="status"></div>
+
+    <!-- Mobile-first Section Tabs -->
+    <nav class="tab-nav" aria-label="Tournament sections">
+      <button class="tab-btn active" data-tab="live" type="button">Live Match</button>
+      <button class="tab-btn" data-tab="standings" type="button">Standings</button>
+      <button class="tab-btn" data-tab="matches" type="button">Matches &amp; Bracket</button>
+      <button class="tab-btn" data-tab="polls" type="button">Fan Polls</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- ==================== LIVE MATCH TAB ==================== -->
+      <section id="tab-live" class="tab-panel active" aria-labelledby="live-heading">
+        <div class="card scoreboard-card">
+          <div class="scoreboard-meta">
+            <span id="match-stage-pill" class="stage-pill">Group Stage</span>
+            <span id="match-status-pill" class="status-pill status-live">LIVE</span>
+          </div>
+
+          <h2 id="live-heading" class="sr-only">Live Match Scoreboard</h2>
+
+          <!-- Set Scores Summary Strip -->
+          <div id="set-pills-row" class="set-pills-row" aria-label="Set scores"></div>
+
+          <!-- Scoreboard Grid -->
+          <div class="scoreboard-grid">
+            <!-- Team A -->
+            <div id="team-a-box" class="team-box">
+              <div class="team-header">
+                <span id="server-a-badge" class="server-badge hidden" title="Currently serving">
+                  🏸 SERVE
+                </span>
+                <span class="team-tag">TEAM A</span>
+              </div>
+              <div id="team-a-name" class="team-name">—</div>
+              <div id="team-a-players" class="team-players">—</div>
+              <div id="team-a-sets" class="team-sets-won">Sets: 0</div>
+              <div id="team-a-score" class="big-score">0</div>
+
+              <!-- Scorer Controls for Team A -->
+              <div class="scorer-only point-controls hidden">
+                <button class="btn-score btn-minus" data-team="A" data-delta="-1" type="button" aria-label="Subtract 1 point from Team A">−1</button>
+                <button class="btn-score btn-plus" data-team="A" data-delta="1" type="button" aria-label="Add 1 point to Team A">+1</button>
+              </div>
+            </div>
+
+            <div class="vs-divider" aria-hidden="true">
+              <span>VS</span>
+              <span id="active-set-label" class="active-set-label">Set 1</span>
+            </div>
+
+            <!-- Team B -->
+            <div id="team-b-box" class="team-box">
+              <div class="team-header">
+                <span id="server-b-badge" class="server-badge hidden" title="Currently serving">
+                  🏸 SERVE
+                </span>
+                <span class="team-tag">TEAM B</span>
+              </div>
+              <div id="team-b-name" class="team-name">—</div>
+              <div id="team-b-players" class="team-players">—</div>
+              <div id="team-b-sets" class="team-sets-won">Sets: 0</div>
+              <div id="team-b-score" class="big-score">0</div>
+
+              <!-- Scorer Controls for Team B -->
+              <div class="scorer-only point-controls hidden">
+                <button class="btn-score btn-minus" data-team="B" data-delta="-1" type="button" aria-label="Subtract 1 point from Team B">−1</button>
+                <button class="btn-score btn-plus" data-team="B" data-delta="1" type="button" aria-label="Add 1 point to Team B">+1</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Auto Set-Win / Match-Win Alert -->
+          <div id="set-win-banner" class="set-win-banner hidden" role="status"></div>
+
+          <!-- Scorer Toolbar -->
+          <div id="scorer-toolbar" class="scorer-only scorer-toolbar hidden">
+            <div class="toolbar-row">
+              <div class="control-group">
+                <span class="control-label">Active Set</span>
+                <div class="segmented" id="set-switcher">
+                  <button type="button" class="seg-btn" data-set="0">Set 1</button>
+                  <button type="button" class="seg-btn" data-set="1">Set 2</button>
+                  <button type="button" class="seg-btn" data-set="2">Set 3</button>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <span class="control-label">Service</span>
+                <button id="toggle-server-btn" class="btn btn-secondary" type="button">
+                  🏸 Toggle Server
+                </button>
+              </div>
+            </div>
+
+            <div class="toolbar-row toolbar-actions">
+              <button id="complete-match-btn" class="btn btn-primary" type="button">
+                ✓ Complete Match
+              </button>
+              <button id="reopen-match-btn" class="btn btn-ghost hidden" type="button">
+                ↺ Reopen Match
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scorer Admin & Seeding Panel -->
+        <div class="card scorer-only scorer-admin-card hidden">
+          <div class="card-header">
+            <h3>Scorer Console</h3>
+            <span class="badge badge-accent">Unlocked</span>
+          </div>
+
+          <div class="admin-grid">
+            <div class="field-group">
+              <label for="match-selector">Select Match to Score</label>
+              <select id="match-selector" class="input"></select>
+            </div>
+
+            <div class="admin-buttons">
+              <button id="seed-sf-btn" class="btn btn-accent" type="button">
+                ⚡ Seed Semi-Finals (Top 4)
+              </button>
+              <button id="seed-final-btn" class="btn btn-secondary" type="button">
+                🏆 Seed Final (SF Winners)
+              </button>
+              <button id="edit-teams-btn" class="btn btn-outline" type="button">
+                👥 Edit Teams &amp; Players
+              </button>
+              <button id="settings-btn" class="btn btn-ghost" type="button">
+                ⚙️ PIN &amp; Reset
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Match Info & POTM Preview on Live Tab -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Player of the Match Poll</h3>
+            <span id="potm-match-label" class="muted-text">Current Match</span>
+          </div>
+          <p class="helper-text">Vote once per device for the standout player from this doubles match.</p>
+          <div id="potm-live-container" class="poll-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== STANDINGS TAB ==================== -->
+      <section id="tab-standings" class="tab-panel" aria-labelledby="standings-heading">
+        <div class="card">
+          <div class="card-header">
+            <h2 id="standings-heading">Round-Robin Standings</h2>
+            <span id="group-progress-badge" class="badge">0 / 15 Played</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="standings-table">
+              <thead>
+                <tr>
+                  <th class="col-rank">#</th>
+                  <th class="col-team">Doubles Pair</th>
+                  <th title="Matches Played">P</th>
+                  <th title="Matches Won">W</th>
+                  <th title="Matches Lost">L</th>
+                  <th title="Point Difference">PD</th>
+                  <th title="Tournament Points">Pts</th>
+                  <th title="Qualification Status">Status</th>
+                </tr>
+              </thead>
+              <tbody id="standings-body"></tbody>
+            </table>
+          </div>
+
+          <div class="legend-row">
+            <span class="legend-item"><span class="status-mark mark-q">Q</span> Qualified for Semi-Finals (Top 4)</span>
+            <span class="legend-item"><span class="status-mark mark-e">E</span> Eliminated</span>
+            <span class="legend-item muted-text">2 pts per win · Tiebreaker: PD</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MATCHES & BRACKET TAB ==================== -->
+      <section id="tab-matches" class="tab-panel" aria-labelledby="matches-heading">
+        <!-- Knockout Bracket -->
+        <div class="card">
+          <div class="card-header">
+            <h2 id="matches-heading">Knockout Stage</h2>
+            <button id="bracket-seed-sf-btn" class="btn btn-accent btn-sm scorer-only hidden" type="button">
+              ⚡ Seed Semi-Finals
+            </button>
+          </div>
+          <div id="knockout-container" class="knockout-grid"></div>
+        </div>
+
+        <!-- Round Robin Fixtures -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Group Stage Fixtures</h3>
+            <div class="filter-pills" id="fixture-filter">
+              <button type="button" class="filter-btn active" data-filter="all">All</button>
+              <button type="button" class="filter-btn" data-filter="live">Live / Pending</button>
+              <button type="button" class="filter-btn" data-filter="completed">Completed</button>
+            </div>
+          </div>
+          <div id="group-matches-container" class="matches-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== POLLS TAB ==================== -->
+      <section id="tab-polls" class="tab-panel" aria-labelledby="polls-heading">
+        <div class="card">
+          <div class="card-header">
+            <h2 id="polls-heading">Player of the Match</h2>
+            <span id="potm-tab-match-label" class="badge">Live Match</span>
+          </div>
+          <p class="helper-text">All 4 doubles players from the featured match. One vote per device per match.</p>
+          <div id="potm-tab-container" class="poll-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Player of the Tournament Leaderboard</h3>
+            <span id="pott-total-votes" class="badge">0 Votes</span>
+          </div>
+          <p class="helper-text">Vote once per device for the overall tournament MVP.</p>
+          <div id="pott-container" class="poll-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Badminton Doubles Live · Real-time Tournament Hub</span>
+    </footer>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <!-- Scorer PIN Modal -->
+  <div id="pin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="pin-modal-title">Unlock Scorer Mode</h3>
+        <button class="icon-close" data-close-modal="pin-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="helper-text">Enter the Scorer PIN to control scores, service, sets, and seeding. (Default: <code>1234</code>)</p>
+      <form id="pin-form">
+        <input id="pin-input" class="input pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="Enter PIN" autocomplete="off" required />
+        <p id="pin-error" class="error-text hidden">Incorrect PIN. Please try again.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="pin-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Unlock</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Teams Modal -->
+  <div id="teams-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="teams-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="teams-modal-title">Edit Doubles Teams &amp; Players</h3>
+        <button class="icon-close" data-close-modal="teams-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="teams-form">
+        <div class="field-group">
+          <label for="edit-tournament-name">Tournament Title</label>
+          <input id="edit-tournament-name" class="input" type="text" maxlength="60" required />
+        </div>
+        <div id="teams-editor-list" class="teams-editor-list"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="teams-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings & Reset Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settings-modal-title">Scorer Settings</h3>
+        <button class="icon-close" data-close-modal="settings-modal" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="pin-change-form" class="stack-form">
+        <div class="field-group">
+          <label for="new-pin-input">Update Scorer PIN</label>
+          <input id="new-pin-input" class="input" type="text" inputmode="numeric" minlength="4" maxlength="12" placeholder="New PIN (min 4 chars)" />
+        </div>
+        <button type="submit" class="btn btn-secondary">Save New PIN</button>
+      </form>
+      <hr class="divider" />
+      <div class="danger-zone">
+        <h4>Reset Tournament</h4>
+        <p class="helper-text">Clears all match scores, bracket seeding, and poll votes back to fresh round-robin fixtures.</p>
+        <button id="reset-tournament-btn" class="btn btn-danger" type="button">Reset All Scores &amp; Polls</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
