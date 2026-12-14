@@ -11,12 +11,12 @@
  */
 
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyCIh0hpRGXpESJU8fROQG5lceJHfztu3vY",
+  authDomain: "badminton-live-jit.firebaseapp.com",
+  projectId: "badminton-live-jit",
+  storageBucket: "badminton-live-jit.firebasestorage.app",
+  messagingSenderId: "378068829020",
+  appId: "1:378068829020:web:98506e5009fa3e11aa3799"
 };
 
 /**
