@@ -147,17 +147,14 @@ function createDefaultTeams() {
 }
 
 function createEmptyMatch(id, stage, label, teamAId, teamBId, status = "pending") {
+  const setCount = stage === "final" ? 5 : 3;
   return {
     id,
     stage,
     label,
     teamAId,
     teamBId,
-    sets: [
-      { a: 0, b: 0 },
-      { a: 0, b: 0 },
-      { a: 0, b: 0 },
-    ],
+    sets: Array.from({ length: setCount }, () => ({ a: 0, b: 0 })),
     activeSet: 0,
     server: "A",
     status,
@@ -831,6 +828,9 @@ async function toggleSetLineupPlayer(side, playerId, isChecked, checkboxEl) {
 function renderScoreboard() {
   const match = getActiveMatch();
   if (!match) return;
+  if (match.stage === "final") {
+    while (match.sets.length < 5) match.sets.push({ a: 0, b: 0 });
+  }
   const teamMap = getTeamMap();
   const teamA = teamMap.get(match.teamAId);
   const teamB = teamMap.get(match.teamBId);
@@ -924,9 +924,18 @@ function renderScoreboard() {
     banner.classList.add("hidden");
   }
 
-  // Scorer toolbar state
-  document.querySelectorAll("#set-switcher .seg-btn").forEach((btn) => {
-    btn.classList.toggle("active", Number(btn.dataset.set) === match.activeSet);
+  // Scorer toolbar state (dynamic 3 sets or 5 sets for Final)
+  const setSwitcher = document.getElementById("set-switcher");
+  setSwitcher.innerHTML = match.sets
+    .map(
+      (_, idx) =>
+        `<button type="button" class="seg-btn ${
+          idx === match.activeSet ? "active" : ""
+        }" data-set="${idx}">Set ${idx + 1}</button>`
+    )
+    .join("");
+  setSwitcher.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchSet(Number(btn.dataset.set)));
   });
 
   document
@@ -1257,10 +1266,12 @@ async function adjustScore(teamSide, delta) {
   }
 
   const { aWins, bWins } = getMatchSetWins(match.sets);
-  const isGroupMatch = match.stage === "group";
-  const matchDecided = isGroupMatch
-    ? aWins + bWins === 3
-    : aWins >= 2 || bWins >= 2;
+  const matchDecided =
+    match.stage === "group"
+      ? aWins + bWins === 3
+      : match.stage === "final"
+      ? aWins >= 3 || bWins >= 3
+      : aWins >= 2 || bWins >= 2;
 
   if (matchDecided) {
     match.status = "completed";
@@ -1443,7 +1454,7 @@ async function seedFinalFromSemis() {
 
   fin.teamAId = sf1.winnerId;
   fin.teamBId = sf2.winnerId;
-  fin.sets = [{ a: 0, b: 0 }, { a: 0, b: 0 }, { a: 0, b: 0 }];
+  fin.sets = Array.from({ length: 5 }, () => ({ a: 0, b: 0 }));
   fin.activeSet = 0;
   fin.server = "A";
   fin.status = "live";
