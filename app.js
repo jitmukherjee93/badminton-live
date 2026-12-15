@@ -1404,8 +1404,19 @@ async function reopenMatch() {
 }
 
 async function seedSemiFinals() {
-  if (!appState.isScorer) return;
+  if (!appState.isAdmin) {
+    showToast("Only Admin can seed Semi-Finals.");
+    return;
+  }
   const next = deepClone(appState.tournament);
+  const groupMatches = next.matches.filter((m) => m.stage === "group");
+  const remaining = groupMatches.filter((m) => m.status !== "completed").length;
+  if (remaining > 0) {
+    showToast(
+      `Complete all group stage matches before seeding Semi-Finals (${remaining} remaining).`
+    );
+    return;
+  }
   const { rows } = computeStandings(next.teams, next.matches);
   if (rows.length < 4) {
     showToast("At least 4 teams are required for Semi-Finals.");
