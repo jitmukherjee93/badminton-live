@@ -1257,9 +1257,14 @@ async function adjustScore(teamSide, delta) {
   }
 
   const { aWins, bWins } = getMatchSetWins(match.sets);
-  if (aWins >= 2 || bWins >= 2) {
+  const isGroupMatch = match.stage === "group";
+  const matchDecided = isGroupMatch
+    ? aWins + bWins === 3
+    : aWins >= 2 || bWins >= 2;
+
+  if (matchDecided) {
     match.status = "completed";
-    match.winnerId = aWins >= 2 ? match.teamAId : match.teamBId;
+    match.winnerId = aWins > bWins ? match.teamAId : match.teamBId;
     autoSeedFinalIfReady(next);
     const teamMap = new Map(next.teams.map((t) => [t.id, t]));
     showToast(`Match complete! Winner: ${teamMap.get(match.winnerId)?.name || ""}`);
