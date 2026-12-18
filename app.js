@@ -1698,7 +1698,7 @@ function renderAdminConsole(flashTeamIds = []) {
             <label>Player ${pIdx + 1}</label>
             <input class="input admin-player-input" data-player-idx="${pIdx}" type="text" value="${escapeHtml(
           pName
-        )}" maxlength="32" required />
+        )}" maxlength="32" ${appState.teamNamesLocked ? "" : "disabled"} required />
           </div>
         `;
       }).join("");
@@ -1837,6 +1837,10 @@ function randomizeAllTeamNames() {
 }
 
 function addDraftTeam() {
+  if (appState.teamNamesLocked) {
+    showToast("Unlock Team Names first to add a new team.");
+    return;
+  }
   if (!appState.adminDraftTeams) {
     appState.adminDraftTeams = deepClone(appState.tournament.teams);
   }
@@ -1846,16 +1850,12 @@ function addDraftTeam() {
   }
 
   const suffix = Date.now().toString(36).slice(-4);
-  const pool = updatePoolCountBadge();
   const teamId = `t_${suffix}`;
-  const randomName =
-    pool.length > 0
-      ? pickRandomNameForTeam(pool, teamId, "")
-      : `Team ${appState.adminDraftTeams.length + 1}`;
+  const defaultName = `Team ${appState.adminDraftTeams.length + 1}`;
 
   appState.adminDraftTeams.push({
     id: teamId,
-    name: randomName,
+    name: defaultName,
     players: Array.from({ length: getPlayersPerTeam() }, (_, idx) => ({
       id: `p_${suffix}_${idx + 1}`,
       name: `Player ${idx + 1}`,
