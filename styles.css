@@ -210,16 +210,16 @@ body {
 }
 
 .btn-primary {
-  background: #16a34a;
+  background: #15803d;
   color: #ffffff;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #22c55e;
+  background: #166534;
 }
 
 .btn-accent {
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
 }
 
@@ -274,7 +274,7 @@ body {
 }
 
 .tab-btn.active {
-  background: #16a34a;
+  background: #15803d;
   color: #ffffff;
 }
 
@@ -456,7 +456,7 @@ body {
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #16a34a;
+  background: #15803d;
   color: #ffffff;
   border: 1px solid #4ade80;
 }
@@ -525,7 +525,7 @@ body {
 }
 
 .btn-plus {
-  background: #16a34a;
+  background: #15803d;
   color: #ffffff;
   border: 1px solid #4ade80;
 }
@@ -600,7 +600,7 @@ body {
 }
 
 .seg-btn.active {
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
 }
 
