@@ -61,12 +61,32 @@ i<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Unbiased Player Draw (5 Players per Team) -->
+      <!-- Step 1: Team Names Setup (Edit Box + Lock Teams) -->
       <div class="draw-box">
         <div class="card-header">
           <div>
-            <h3>🎯 Unbiased Team Draw (5 Players / Team)</h3>
-            <p class="helper-text mb-0">Set total teams, enter all finalised player names, then run an unbiased random draw.</p>
+            <h3>1️⃣ Team Names</h3>
+            <p class="helper-text mb-0">Enter team names (one per line or comma-separated), then click Lock Teams.</p>
+          </div>
+          <span id="team-names-count-badge" class="badge">0 teams</span>
+        </div>
+
+        <textarea id="admin-team-names-input" class="input pool-textarea" rows="4" placeholder="Enter team names (one per line or comma-separated)..."></textarea>
+
+        <div class="randomiser-actions">
+          <button id="lock-team-names-btn" class="btn btn-secondary" type="button">
+            🔒 Lock Teams
+          </button>
+          <span id="draw-lock-hint" class="muted-text">Lock Teams to add players or run draw</span>
+        </div>
+      </div>
+
+      <!-- Step 2: Unbiased Player Draw -->
+      <div class="draw-box">
+        <div class="card-header">
+          <div>
+            <h3>2️⃣ Unbiased Team Draw</h3>
+            <p class="helper-text mb-0">Set players per team, enter all finalised player names, then run an unbiased random draw.</p>
           </div>
           <span id="player-pool-count-badge" class="badge">0 / 20 players</span>
         </div>
@@ -74,7 +94,7 @@ i<!DOCTYPE html>
         <div class="draw-config-row">
           <div class="field-group">
             <label for="admin-team-count">Total Teams (2–11)</label>
-            <input id="admin-team-count" class="input" type="number" min="2" max="11" value="4" />
+            <input id="admin-team-count" class="input" type="number" min="2" max="11" value="4" disabled />
           </div>
           <div class="field-group">
             <label for="admin-players-per-team">Players per Team (1–12)</label>
@@ -88,21 +108,14 @@ i<!DOCTYPE html>
           <button id="perform-draw-btn" class="btn btn-primary" type="button" disabled>
             🎲 Perform Unbiased Draw
           </button>
-          <span id="draw-lock-hint" class="muted-text">Lock Team Names below to enable draw</span>
         </div>
       </div>
 
-      <!-- Teams & Players Editor -->
-      <div class="admin-section">
+      <!-- Step 3: Teams & Players Editor (Shown once Teams are Locked) -->
+      <div id="admin-teams-section" class="admin-section hidden">
         <div class="card-header">
-          <h3>Teams &amp; Players</h3>
+          <h3>3️⃣ Teams &amp; Players</h3>
           <div class="header-actions">
-            <button id="lock-team-names-btn" class="btn btn-secondary btn-sm" type="button">
-              🔒 Lock Team Names
-            </button>
-            <button id="add-team-btn" class="btn btn-outline btn-sm" type="button">
-              ➕ Add Team
-            </button>
             <span id="admin-unsaved-badge" class="badge badge-warning hidden">Unsaved changes</span>
           </div>
         </div>

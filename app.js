@@ -1549,35 +1549,76 @@ function updateDrawLockUI() {
   const drawBtn = document.getElementById("perform-draw-btn");
   const lockBtn = document.getElementById("lock-team-names-btn");
   const hintEl = document.getElementById("draw-lock-hint");
+  const namesInput = document.getElementById("admin-team-names-input");
+  const teamsSection = document.getElementById("admin-teams-section");
+
   if (drawBtn) drawBtn.disabled = !appState.teamNamesLocked;
+  if (namesInput) namesInput.disabled = appState.teamNamesLocked;
+  if (teamsSection) teamsSection.classList.toggle("hidden", !appState.teamNamesLocked);
+
   if (lockBtn) {
     lockBtn.textContent = appState.teamNamesLocked
-      ? "🔓 Unlock Team Names"
-      : "🔒 Lock Team Names";
+      ? "🔓 Unlock Teams"
+      : "🔒 Lock Teams";
   }
   if (hintEl) {
     hintEl.textContent = appState.teamNamesLocked
-      ? "Team names locked — ready for unbiased draw"
-      : "Lock Team Names below to enable draw";
+      ? "Teams locked — add players below or run unbiased draw"
+      : "Lock Teams to add players or run draw";
   }
+}
+
+function updateTeamNamesCountBadge() {
+  const el = document.getElementById("admin-team-names-input");
+  const names = parsePoolNames(el ? el.value : "");
+  const badge = document.getElementById("team-names-count-badge");
+  if (badge) {
+    badge.textContent = `${names.length} team${names.length === 1 ? "" : "s"}`;
+  }
+  const countInput = document.getElementById("admin-team-count");
+  if (countInput && names.length >= 2) {
+    countInput.value = Math.min(11, names.length);
+  }
+  return names;
 }
 
 function toggleLockTeamNames() {
   if (!appState.isAdmin) return;
   if (!appState.teamNamesLocked) {
-    const teams = appState.adminDraftTeams || appState.tournament.teams;
-    const emptyIdx = teams.findIndex((t) => !String(t.name || "").trim());
-    if (emptyIdx !== -1) {
-      showToast(`Enter a Team Name for Team ${emptyIdx + 1} before locking.`);
+    const teamNames = updateTeamNamesCountBadge();
+    if (teamNames.length < 2) {
+      showToast("Enter at least 2 team names before locking.");
       return;
     }
+    if (teamNames.length > 16) {
+      showToast("Maximum of 16 teams supported.");
+      return;
+    }
+    const perTeam = getPlayersPerTeam();
+    const existing = appState.adminDraftTeams || appState.tournament.teams;
+    const stamp = Date.now().toString(36).slice(-4);
+
+    appState.adminDraftTeams = teamNames.map((name, idx) => {
+      const prev = existing[idx];
+      const players = Array.from({ length: perTeam }, (_, pIdx) => ({
+        id: prev?.players?.[pIdx]?.id || `p_${stamp}_${idx + 1}_${pIdx + 1}`,
+        name: prev?.players?.[pIdx]?.name || `Player ${pIdx + 1}`,
+      }));
+      return {
+        id: prev?.id || `t_${stamp}_${idx + 1}`,
+        name,
+        players,
+      };
+    });
+
     appState.teamNamesLocked = true;
     localStorage.setItem(STORAGE_TEAM_NAMES_LOCKED_KEY, "1");
-    showToast("Team names locked! You can now perform the random draw.");
+    setAdminUnsaved(true);
+    showToast(`${teamNames.length} teams locked! Add players below or run the random draw.`);
   } else {
     appState.teamNamesLocked = false;
     localStorage.removeItem(STORAGE_TEAM_NAMES_LOCKED_KEY);
-    showToast("Team names unlocked for editing.");
+    showToast("Teams unlocked for editing.");
   }
   renderAdminConsole();
 }
@@ -1660,6 +1701,8 @@ function renderAdminConsole(flashTeamIds = []) {
   if (!appState.isAdmin) return;
 
   if (!appState.poolInitialized) {
+    document.getElementById("admin-team-names-input").value =
+      appState.tournament.teams.map((t) => t.name).join("\n");
     const savedPlayers = localStorage.getItem(STORAGE_PLAYER_POOL_KEY);
     if (savedPlayers !== null) {
       document.getElementById("admin-player-pool-input").value = savedPlayers;
@@ -1675,6 +1718,7 @@ function renderAdminConsole(flashTeamIds = []) {
       appState.tournament.teams[0]?.players?.length || DEFAULT_PLAYERS_PER_TEAM;
     appState.poolInitialized = true;
   }
+  updateTeamNamesCountBadge();
   updateDrawLockUI();
   updatePlayerPoolBadge();
 
@@ -2159,6 +2203,13 @@ function wireEvents() {
     });
 
   document
+    .getElementById("admin-team-names-input")
+    .addEventListener("input", () => {
+      updateTeamNamesCountBadge();
+      updatePlayerPoolBadge();
+    });
+
+  document
     .getElementById("perform-draw-btn")
     .addEventListener("click", performUnbiasedDraw);
 
@@ -2166,7 +2217,6 @@ function wireEvents() {
     .getElementById("lock-team-names-btn")
     .addEventListener("click", toggleLockTeamNames);
 
-  document.getElementById("add-team-btn").addEventListener("click", addDraftTeam);
   document
     .getElementById("save-admin-teams-btn")
     .addEventListener("click", () => saveAdminChanges(false));
