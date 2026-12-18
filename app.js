@@ -822,6 +822,14 @@ function renderScoreboard() {
     document.getElementById("team-b-sets").textContent = "Sets Won: 0";
     document.getElementById("team-b-score").textContent = "0";
     document.getElementById("match-selector").innerHTML = "";
+    renderTeamLineupPicker("team-a-lineup", null, null, "A", 0);
+    renderTeamLineupPicker("team-b-lineup", null, null, "B", 0);
+    document.getElementById("set-win-banner").classList.add("hidden");
+    document.getElementById("server-a-badge").classList.add("hidden");
+    document.getElementById("server-b-badge").classList.add("hidden");
+    document.getElementById("complete-match-btn").classList.add("hidden");
+    document.getElementById("reopen-match-btn").classList.add("hidden");
+    document.getElementById("lock-lineup-btn").classList.add("hidden");
     document.querySelectorAll(".btn-score").forEach((btn) => {
       btn.disabled = true;
     });
