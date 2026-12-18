@@ -1029,14 +1029,23 @@ function renderMatchCard(match, teamMap, activeMatchId) {
         )
         .join("");
 
+    const timeMatch = String(match.timeSlot || "").match(/^(\d{1,2}):(\d{2})/);
+    const hhVal = timeMatch ? timeMatch[1].padStart(2, "0") : "";
+    const mmVal = timeMatch ? timeMatch[2].padStart(2, "0") : "";
+
     adminEditorHtml = `
       <div class="match-admin-editor" data-edit-match-id="${escapeHtml(match.id)}">
         <select class="input edit-match-a" aria-label="Team A">${teamOpts(match.teamAId)}</select>
         <select class="input edit-match-b" aria-label="Team B">${teamOpts(match.teamBId)}</select>
         <div class="match-admin-time-row">
-          <input type="text" class="input edit-match-time" placeholder="HH:MM AM/PM (e.g. 09:30 AM)" value="${escapeHtml(
-            match.timeSlot || ""
-          )}" maxlength="12" />
+          <input type="text" inputmode="numeric" class="input edit-match-hh" placeholder="HH" value="${escapeHtml(
+            hhVal
+          )}" maxlength="2" aria-label="Hours" />
+          <span class="time-colon">:</span>
+          <input type="text" inputmode="numeric" class="input edit-match-mm" placeholder="MM" value="${escapeHtml(
+            mmVal
+          )}" maxlength="2" aria-label="Minutes" />
+          <span class="time-pm">PM</span>
           <button type="button" class="btn btn-primary btn-sm save-match-meta-btn">Save</button>
         </div>
       </div>
@@ -1099,15 +1108,30 @@ function renderMatchesAndBracket() {
       const matchId = editor.dataset.editMatchId;
       const teamAId = editor.querySelector(".edit-match-a").value;
       const teamBId = editor.querySelector(".edit-match-b").value;
-      const timeSlot = editor.querySelector(".edit-match-time").value.trim().toUpperCase();
+      const hhRaw = editor.querySelector(".edit-match-hh").value.trim();
+      const mmRaw = editor.querySelector(".edit-match-mm").value.trim();
 
       if (teamAId === teamBId) {
         showToast("Team A and Team B must be different teams.");
         return;
       }
-      if (timeSlot && !/^(0?[1-9]|1[0-2]):[0-5][0-9]\s?(AM|PM)$/i.test(timeSlot)) {
-        showToast("Time slot must be in HH:MM AM/PM format (e.g. 09:30 AM).");
-        return;
+
+      let timeSlot = "";
+      if (hhRaw || mmRaw) {
+        const hh = Number(hhRaw);
+        const mm = Number(mmRaw);
+        if (
+          !/^\d{1,2}$/.test(hhRaw) ||
+          !/^\d{1,2}$/.test(mmRaw) ||
+          hh < 1 ||
+          hh > 12 ||
+          mm < 0 ||
+          mm > 59
+        ) {
+          showToast("Enter valid HH (01–12) and MM (00–59) for PM.");
+          return;
+        }
+        timeSlot = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} PM`;
       }
 
       const next = deepClone(appState.tournament);

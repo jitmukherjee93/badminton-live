@@ -1361,6 +1361,19 @@ body {
   align-items: center;
 }
 
+.edit-match-hh,
+.edit-match-mm {
+  width: 56px;
+  text-align: center;
+}
+
+.time-colon,
+.time-pm {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .match-time-badge {
   font-size: 0.72rem;
   font-weight: 600;
