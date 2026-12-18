@@ -809,7 +809,24 @@ async function toggleSetLineupPlayer(side, playerId, isChecked, checkboxEl) {
 
 function renderScoreboard() {
   const match = getActiveMatch();
-  if (!match) return;
+  if (!match) {
+    document.getElementById("match-stage-pill").textContent = "No Match";
+    document.getElementById("match-status-pill").textContent = "SETUP";
+    document.getElementById("set-pills-row").innerHTML = "";
+    document.getElementById("team-a-name").textContent = "—";
+    document.getElementById("team-a-players").textContent = "Add teams in Admin Mode";
+    document.getElementById("team-a-sets").textContent = "Sets Won: 0";
+    document.getElementById("team-a-score").textContent = "0";
+    document.getElementById("team-b-name").textContent = "—";
+    document.getElementById("team-b-players").textContent = "Add teams in Admin Mode";
+    document.getElementById("team-b-sets").textContent = "Sets Won: 0";
+    document.getElementById("team-b-score").textContent = "0";
+    document.getElementById("match-selector").innerHTML = "";
+    document.querySelectorAll(".btn-score").forEach((btn) => {
+      btn.disabled = true;
+    });
+    return;
+  }
   if (match.stage === "final") {
     while (match.sets.length < 5) match.sets.push({ a: 0, b: 0 });
   }
@@ -2014,19 +2031,15 @@ async function saveAdminChanges(forceRebuildSchedule = false) {
 
 async function resetTournament() {
   if (!appState.isAdmin) return;
-  const fresh = createInitialTournamentState();
-  fresh.scorerPin = appState.tournament.scorerPin || APP_CONFIG.defaultScorerPin;
-  fresh.adminPin = appState.tournament.adminPin || APP_CONFIG.defaultAdminPin;
-  fresh.title = appState.tournament.title || fresh.title;
-  fresh.teams = deepClone(appState.tournament.teams);
-  const groupMatches = generateRoundRobinMatches(fresh.teams);
-  const knockouts = [
-    createEmptyMatch("sf1", "semifinal", "Semi-Final 1 (#1 vs #4)", null, null, "pending"),
-    createEmptyMatch("sf2", "semifinal", "Semi-Final 2 (#2 vs #3)", null, null, "pending"),
-    createEmptyMatch("final", "final", "Championship Final", null, null, "pending"),
-  ];
-  fresh.matches = [...groupMatches, ...knockouts];
-  fresh.activeMatchId = groupMatches[0]?.id || "sf1";
+  const fresh = {
+    title: appState.tournament.title || "Badminton Doubles Open",
+    scorerPin: appState.tournament.scorerPin || APP_CONFIG.defaultScorerPin || "1234",
+    adminPin: appState.tournament.adminPin || APP_CONFIG.defaultAdminPin || "9999",
+    teams: [],
+    matches: [],
+    activeMatchId: "none",
+    updatedAt: Date.now(),
+  };
 
   const freshPolls = createInitialPollsState();
   appState.polls = freshPolls;
@@ -2041,10 +2054,21 @@ async function resetTournament() {
 
   localStorage.removeItem(STORAGE_VOTED_POTM_KEY);
   localStorage.removeItem(STORAGE_VOTED_POTT_KEY);
+  localStorage.removeItem(STORAGE_PLAYER_POOL_KEY);
+  localStorage.removeItem(STORAGE_TEAM_NAMES_LOCKED_KEY);
 
+  appState.teamNamesLocked = false;
+  appState.adminDraftTeams = [];
+  appState.poolInitialized = false;
   setAdminUnsaved(false);
+
+  const teamNamesInput = document.getElementById("admin-team-names-input");
+  const playerPoolInput = document.getElementById("admin-player-pool-input");
+  if (teamNamesInput) teamNamesInput.value = "";
+  if (playerPoolInput) playerPoolInput.value = "";
+
   await persistTournament(fresh);
-  showToast("Tournament scores & polls reset.");
+  showToast("All tournament data, teams, players, scores & polls wiped.");
 }
 
 // ============================================================================
