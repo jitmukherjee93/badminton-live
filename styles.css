@@ -1340,6 +1340,33 @@ body {
   cursor: pointer;
 }
 
+.match-admin-editor {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.match-admin-editor .input {
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+
+.match-admin-time-row {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.match-time-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--cyan);
+}
+
 .admin-security-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

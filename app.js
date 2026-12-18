@@ -17,8 +17,8 @@ const STORAGE_VOTED_POTM_KEY = "badminton_live_voted_potm";
 const STORAGE_VOTED_POTT_KEY = "badminton_live_voted_pott";
 const STORAGE_SCORER_SESSION_KEY = "badminton_live_scorer_unlocked";
 const STORAGE_ADMIN_SESSION_KEY = "badminton_live_admin_unlocked";
-const STORAGE_TEAM_POOL_KEY = "badminton_live_team_name_pool";
 const STORAGE_PLAYER_POOL_KEY = "badminton_live_player_pool";
+const STORAGE_TEAM_NAMES_LOCKED_KEY = "badminton_live_team_names_locked";
 const DEFAULT_PLAYERS_PER_TEAM = 5;
 
 function getPlayersPerTeam() {
@@ -26,25 +26,6 @@ function getPlayersPerTeam() {
   const val = el ? Number(el.value) : DEFAULT_PLAYERS_PER_TEAM;
   return Math.max(1, Math.min(12, val || DEFAULT_PLAYERS_PER_TEAM));
 }
-
-const DEFAULT_TEAM_NAME_POOL = [
-  "Smash Bros",
-  "Net Ninjas",
-  "Drop Shot Duo",
-  "Court Kings",
-  "Shuttle Strikers",
-  "Baseline Blazers",
-  "Feather Fury",
-  "Apex Volleys",
-  "Thunder Smashes",
-  "Rally Rebels",
-  "Spin Doctors",
-  "Ace Chasers",
-  "Turbo Rackets",
-  "Skyline Shuttlers",
-  "Cross Court Crew",
-  "Match Point Masters",
-];
 
 function getTournamentId() {
   const params = new URLSearchParams(window.location.search);
@@ -357,6 +338,7 @@ const appState = {
   polls: createInitialPollsState(),
   isScorer: sessionStorage.getItem(STORAGE_SCORER_SESSION_KEY) === "1",
   isAdmin: sessionStorage.getItem(STORAGE_ADMIN_SESSION_KEY) === "1",
+  teamNamesLocked: localStorage.getItem(STORAGE_TEAM_NAMES_LOCKED_KEY) === "1",
   adminDraftTeams: null,
   adminHasUnsaved: false,
   poolInitialized: false,
@@ -1031,12 +1013,42 @@ function renderMatchCard(match, teamMap, activeMatchId) {
       ? "LIVE"
       : "UPCOMING";
 
+  const timeHtml = match.timeSlot
+    ? `<span class="match-time-badge">🕒 ${escapeHtml(match.timeSlot)}</span>`
+    : "";
+
+  let adminEditorHtml = "";
+  if (appState.isAdmin && match.stage === "group") {
+    const teamOpts = (selectedId) =>
+      appState.tournament.teams
+        .map(
+          (t) =>
+            `<option value="${escapeHtml(t.id)}" ${
+              t.id === selectedId ? "selected" : ""
+            }>${escapeHtml(t.name)}</option>`
+        )
+        .join("");
+
+    adminEditorHtml = `
+      <div class="match-admin-editor" data-edit-match-id="${escapeHtml(match.id)}">
+        <select class="input edit-match-a" aria-label="Team A">${teamOpts(match.teamAId)}</select>
+        <select class="input edit-match-b" aria-label="Team B">${teamOpts(match.teamBId)}</select>
+        <div class="match-admin-time-row">
+          <input type="text" class="input edit-match-time" placeholder="HH:MM AM/PM (e.g. 09:30 AM)" value="${escapeHtml(
+            match.timeSlot || ""
+          )}" maxlength="12" />
+          <button type="button" class="btn btn-primary btn-sm save-match-meta-btn">Save</button>
+        </div>
+      </div>
+    `;
+  }
+
   return `
     <div class="match-card ${match.id === activeMatchId ? "is-featured" : ""}" data-match-id="${escapeHtml(
     match.id
   )}">
       <div class="match-card-top">
-        <span>${escapeHtml(match.label)}</span>
+        <span>${escapeHtml(match.label)} ${timeHtml}</span>
         <span class="status-pill ${statusClass}">${statusLabel}</span>
       </div>
       <div class="match-card-row ${match.winnerId && match.winnerId === match.teamAId ? "winner" : ""}">
@@ -1047,6 +1059,7 @@ function renderMatchCard(match, teamMap, activeMatchId) {
         <span>${escapeHtml(bName)}</span>
         <span class="match-card-scores">${escapeHtml(bScores)}</span>
       </div>
+      ${adminEditorHtml}
     </div>
   `;
 }
@@ -1073,8 +1086,38 @@ function renderMatchesAndBracket() {
       : `<p class="helper-text">No fixtures match this filter.</p>`;
 
   document.querySelectorAll(".match-card").forEach((card) => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".match-admin-editor")) return;
       selectActiveMatch(card.dataset.matchId);
+    });
+  });
+
+  document.querySelectorAll(".match-admin-editor").forEach((editor) => {
+    editor.addEventListener("click", (e) => e.stopPropagation());
+    editor.querySelector(".save-match-meta-btn").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const matchId = editor.dataset.editMatchId;
+      const teamAId = editor.querySelector(".edit-match-a").value;
+      const teamBId = editor.querySelector(".edit-match-b").value;
+      const timeSlot = editor.querySelector(".edit-match-time").value.trim().toUpperCase();
+
+      if (teamAId === teamBId) {
+        showToast("Team A and Team B must be different teams.");
+        return;
+      }
+      if (timeSlot && !/^(0?[1-9]|1[0-2]):[0-5][0-9]\s?(AM|PM)$/i.test(timeSlot)) {
+        showToast("Time slot must be in HH:MM AM/PM format (e.g. 09:30 AM).");
+        return;
+      }
+
+      const next = deepClone(appState.tournament);
+      const target = next.matches.find((m) => m.id === matchId);
+      if (!target) return;
+      target.teamAId = teamAId;
+      target.teamBId = teamBId;
+      target.timeSlot = timeSlot;
+      await persistTournament(next);
+      showToast(`${target.label} updated!`);
     });
   });
 }
@@ -1495,25 +1538,48 @@ function parsePoolNames(rawText) {
   return result;
 }
 
-function getStoredTeamPoolText() {
-  const saved = localStorage.getItem(STORAGE_TEAM_POOL_KEY);
-  return saved !== null ? saved : DEFAULT_TEAM_NAME_POOL.join("\n");
-}
-
-function updatePoolCountBadge() {
-  const textarea = document.getElementById("team-name-pool-input");
-  const names = parsePoolNames(textarea.value);
-  document.getElementById("pool-count-badge").textContent = `${names.length} name${
-    names.length === 1 ? "" : "s"
-  }`;
-  return names;
-}
-
 function setAdminUnsaved(flag) {
   appState.adminHasUnsaved = flag;
   document
     .getElementById("admin-unsaved-badge")
     .classList.toggle("hidden", !flag);
+}
+
+function updateDrawLockUI() {
+  const drawBtn = document.getElementById("perform-draw-btn");
+  const lockBtn = document.getElementById("lock-team-names-btn");
+  const hintEl = document.getElementById("draw-lock-hint");
+  if (drawBtn) drawBtn.disabled = !appState.teamNamesLocked;
+  if (lockBtn) {
+    lockBtn.textContent = appState.teamNamesLocked
+      ? "🔓 Unlock Team Names"
+      : "🔒 Lock Team Names";
+  }
+  if (hintEl) {
+    hintEl.textContent = appState.teamNamesLocked
+      ? "Team names locked — ready for unbiased draw"
+      : "Lock Team Names below to enable draw";
+  }
+}
+
+function toggleLockTeamNames() {
+  if (!appState.isAdmin) return;
+  if (!appState.teamNamesLocked) {
+    const teams = appState.adminDraftTeams || appState.tournament.teams;
+    const emptyIdx = teams.findIndex((t) => !String(t.name || "").trim());
+    if (emptyIdx !== -1) {
+      showToast(`Enter a Team Name for Team ${emptyIdx + 1} before locking.`);
+      return;
+    }
+    appState.teamNamesLocked = true;
+    localStorage.setItem(STORAGE_TEAM_NAMES_LOCKED_KEY, "1");
+    showToast("Team names locked! You can now perform the random draw.");
+  } else {
+    appState.teamNamesLocked = false;
+    localStorage.removeItem(STORAGE_TEAM_NAMES_LOCKED_KEY);
+    showToast("Team names unlocked for editing.");
+  }
+  renderAdminConsole();
 }
 
 function cryptoShuffle(items) {
@@ -1549,26 +1615,11 @@ function updatePlayerPoolBadge() {
   return { teamCount, perTeam, needed, players };
 }
 
-function fillSamplePlayers() {
-  const teamCount = Math.max(
-    2,
-    Math.min(11, Number(document.getElementById("admin-team-count").value) || 4)
-  );
-  const needed = teamCount * getPlayersPerTeam();
-  const baseNames = appState.tournament.teams.flatMap((t) =>
-    t.players.map((p) => p.name)
-  );
-  const list = [];
-  for (let i = 0; i < needed; i++) {
-    list.push(baseNames[i] || `Player ${i + 1}`);
-  }
-  const text = list.join("\n");
-  document.getElementById("admin-player-pool-input").value = text;
-  localStorage.setItem(STORAGE_PLAYER_POOL_KEY, text);
-  updatePlayerPoolBadge();
-}
-
 function performUnbiasedDraw() {
+  if (!appState.teamNamesLocked) {
+    showToast("Lock Team Names first before performing the random draw.");
+    return;
+  }
   const { teamCount, perTeam, needed, players } = updatePlayerPoolBadge();
   if (players.length < needed) {
     showToast(
@@ -1578,22 +1629,18 @@ function performUnbiasedDraw() {
   }
 
   const shuffledPlayers = cryptoShuffle(players.slice(0, needed));
-  const pool = updatePoolCountBadge();
-  const shuffledNames = cryptoShuffle(pool);
   const existingTeams = appState.adminDraftTeams || appState.tournament.teams;
   const stamp = Date.now().toString(36).slice(-4);
 
   const drawnTeams = [];
   for (let t = 0; t < teamCount; t++) {
     const slice = shuffledPlayers.slice(t * perTeam, (t + 1) * perTeam);
-    const fallbackName =
-      existingTeams[t]?.name ||
-      shuffledNames[t % Math.max(1, shuffledNames.length)] ||
-      `Team ${t + 1}`;
+    const lockedName =
+      String(existingTeams[t]?.name || "").trim() || `Team ${t + 1}`;
 
     drawnTeams.push({
-      id: `t_${stamp}_${t + 1}`,
-      name: fallbackName,
+      id: existingTeams[t]?.id || `t_${stamp}_${t + 1}`,
+      name: lockedName,
       players: slice.map((pName, pIdx) => ({
         id: `p_${stamp}_${t + 1}_${pIdx + 1}`,
         name: pName,
@@ -1613,8 +1660,6 @@ function renderAdminConsole(flashTeamIds = []) {
   if (!appState.isAdmin) return;
 
   if (!appState.poolInitialized) {
-    document.getElementById("team-name-pool-input").value =
-      getStoredTeamPoolText();
     const savedPlayers = localStorage.getItem(STORAGE_PLAYER_POOL_KEY);
     if (savedPlayers !== null) {
       document.getElementById("admin-player-pool-input").value = savedPlayers;
@@ -1630,7 +1675,7 @@ function renderAdminConsole(flashTeamIds = []) {
       appState.tournament.teams[0]?.players?.length || DEFAULT_PLAYERS_PER_TEAM;
     appState.poolInitialized = true;
   }
-  updatePoolCountBadge();
+  updateDrawLockUI();
   updatePlayerPoolBadge();
 
   if (!appState.adminDraftTeams || !appState.adminHasUnsaved) {
@@ -1671,15 +1716,12 @@ function renderAdminConsole(flashTeamIds = []) {
           }
         </div>
         <div class="field-group">
-          <label>Team Name</label>
-          <div class="input-with-btn">
-            <input class="input admin-team-name-input ${
-              flashTeamIds.includes(team.id) ? "input-flash" : ""
-            }" type="text" value="${escapeHtml(team.name)}" maxlength="32" required />
-            <button type="button" class="btn btn-dice" data-roll-team="${escapeHtml(
-              team.id
-            )}" title="Pick random name from list">🎲</button>
-          </div>
+          <label>Team Name ${appState.teamNamesLocked ? "🔒" : ""}</label>
+          <input class="input admin-team-name-input ${
+            flashTeamIds.includes(team.id) ? "input-flash" : ""
+          }" type="text" value="${escapeHtml(team.name)}" maxlength="32" ${
+        appState.teamNamesLocked ? "disabled" : ""
+      } required />
         </div>
         <div class="admin-players-grid">
           ${playerInputs}
@@ -2121,27 +2163,9 @@ function wireEvents() {
     .addEventListener("click", performUnbiasedDraw);
 
   document
-    .getElementById("fill-sample-players-btn")
-    .addEventListener("click", fillSamplePlayers);
+    .getElementById("lock-team-names-btn")
+    .addEventListener("click", toggleLockTeamNames);
 
-  document
-    .getElementById("team-name-pool-input")
-    .addEventListener("input", (e) => {
-      localStorage.setItem(STORAGE_TEAM_POOL_KEY, e.target.value);
-      updatePoolCountBadge();
-    });
-
-  document.getElementById("reset-pool-btn").addEventListener("click", () => {
-    const defText = DEFAULT_TEAM_NAME_POOL.join("\n");
-    document.getElementById("team-name-pool-input").value = defText;
-    localStorage.setItem(STORAGE_TEAM_POOL_KEY, defText);
-    updatePoolCountBadge();
-    showToast("Restored default team name list.");
-  });
-
-  document
-    .getElementById("randomize-all-btn")
-    .addEventListener("click", randomizeAllTeamNames);
   document.getElementById("add-team-btn").addEventListener("click", addDraftTeam);
   document
     .getElementById("save-admin-teams-btn")

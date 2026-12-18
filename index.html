@@ -85,37 +85,10 @@ i<!DOCTYPE html>
         <textarea id="admin-player-pool-input" class="input pool-textarea" rows="5" placeholder="Enter all finalised player names (one per line or comma-separated)..."></textarea>
 
         <div class="randomiser-actions">
-          <button id="perform-draw-btn" class="btn btn-primary" type="button">
+          <button id="perform-draw-btn" class="btn btn-primary" type="button" disabled>
             🎲 Perform Unbiased Draw
           </button>
-          <button id="fill-sample-players-btn" class="btn btn-ghost btn-sm" type="button">
-            ↺ Fill Sample Players
-          </button>
-        </div>
-      </div>
-
-      <!-- Team Name Randomiser -->
-      <div class="randomiser-box">
-        <div class="card-header">
-          <div>
-            <h3>🎲 Team Name Randomiser</h3>
-            <p class="helper-text mb-0">Enter candidate team names (one per line or comma-separated), then roll for any team or all teams.</p>
-          </div>
-          <span id="pool-count-badge" class="badge">0 names</span>
-        </div>
-
-        <textarea id="team-name-pool-input" class="input pool-textarea" rows="4" placeholder="Enter team names (one per line or comma-separated)..."></textarea>
-
-        <div class="randomiser-actions">
-          <button id="randomize-all-btn" class="btn btn-admin" type="button">
-            🎲 Randomize All Team Names
-          </button>
-          <button id="reset-pool-btn" class="btn btn-ghost btn-sm" type="button">
-            ↺ Default Name List
-          </button>
-          <button id="add-team-btn" class="btn btn-secondary btn-sm" type="button">
-            ➕ Add Doubles Team
-          </button>
+          <span id="draw-lock-hint" class="muted-text">Lock Team Names below to enable draw</span>
         </div>
       </div>
 
@@ -123,7 +96,15 @@ i<!DOCTYPE html>
       <div class="admin-section">
         <div class="card-header">
           <h3>Teams &amp; Players</h3>
-          <span id="admin-unsaved-badge" class="badge badge-warning hidden">Unsaved changes</span>
+          <div class="header-actions">
+            <button id="lock-team-names-btn" class="btn btn-secondary btn-sm" type="button">
+              🔒 Lock Team Names
+            </button>
+            <button id="add-team-btn" class="btn btn-outline btn-sm" type="button">
+              ➕ Add Team
+            </button>
+            <span id="admin-unsaved-badge" class="badge badge-warning hidden">Unsaved changes</span>
+          </div>
         </div>
         <div id="admin-teams-list" class="admin-teams-list"></div>
 
