@@ -2217,7 +2217,6 @@ function wireEvents() {
     }
   };
   document.getElementById("admin-toggle-btn").addEventListener("click", handleAdminToggle);
-  document.getElementById("footer-admin-btn")?.addEventListener("click", handleAdminToggle);
 
   // Admin PIN form
   document.getElementById("admin-pin-form").addEventListener("submit", (e) => {
