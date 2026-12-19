@@ -1050,6 +1050,14 @@ textarea {
   .header-actions {
     width: 100%;
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  #admin-toggle-btn,
+  #mode-toggle-btn {
+    background-color: #1e293b;
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.45);
   }
 
   .tab-btn {

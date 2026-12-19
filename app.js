@@ -2201,8 +2201,8 @@ function wireEvents() {
     .getElementById("seed-final-btn")
     .addEventListener("click", seedFinalFromSemis);
 
-  // Admin mode toggle
-  document.getElementById("admin-toggle-btn").addEventListener("click", () => {
+  // Admin mode toggle (header + mobile footer button)
+  const handleAdminToggle = () => {
     if (appState.isAdmin) {
       appState.isAdmin = false;
       setAdminUnsaved(false);
@@ -2215,7 +2215,9 @@ function wireEvents() {
       document.getElementById("admin-pin-modal").classList.remove("hidden");
       setTimeout(() => document.getElementById("admin-pin-input").focus(), 40);
     }
-  });
+  };
+  document.getElementById("admin-toggle-btn").addEventListener("click", handleAdminToggle);
+  document.getElementById("footer-admin-btn")?.addEventListener("click", handleAdminToggle);
 
   // Admin PIN form
   document.getElementById("admin-pin-form").addEventListener("submit", (e) => {
