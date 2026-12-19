@@ -1135,12 +1135,13 @@ textarea {
 }
 
 .btn-admin {
-  background: var(--warning);
-  color: #08101c;
+  background: #b45309;
+  color: #ffffff;
+  border: 1px solid #f59e0b;
 }
 
 .btn-admin:hover:not(:disabled) {
-  background: #fcd34d;
+  background: #92400e;
 }
 
 .badge-admin {
